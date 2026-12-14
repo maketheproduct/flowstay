@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import os
 import ServiceManagement
 import Speech
 import SwiftUI
@@ -297,8 +298,6 @@ public nonisolated struct AppRule: Identifiable, Codable, Sendable {
 }
 
 // MARK: - App State
-
-import os
 
 private final class AutomaticRepairRecorder {
     private let handler: (RecoveryAutomaticRepair) -> Void

@@ -553,12 +553,12 @@ private final class AudioSampleConverter: @unchecked Sendable {
 
     init(inputFormat: AVAudioFormat, outputSampleRate: Double = 16000) throws {
         guard let outputFormat = AVAudioFormat(
-            commonFormat: .pcmFormatFloat32,
-            sampleRate: outputSampleRate,
-            channels: 1,
-            interleaved: false
-        ),
-            let converter = makeASRTapConverter(from: inputFormat, to: outputFormat)
+                  commonFormat: .pcmFormatFloat32,
+                  sampleRate: outputSampleRate,
+                  channels: 1,
+                  interleaved: false
+              ),
+              let converter = makeASRTapConverter(from: inputFormat, to: outputFormat)
         else {
             throw AudioCaptureError.converterUnavailable
         }
