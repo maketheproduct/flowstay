@@ -127,7 +127,10 @@ public struct MenuBarView: View {
         if status.isRecording {
             Label("Transcribing…", systemImage: "circle.fill")
                 .labelStyle(StatusLabelStyle(tint: .red))
-        } else if status.criticalPermissionsGranted, !status.isModelsReady {
+        } else if !status.criticalPermissionsGranted {
+            Label("Permissions needed", systemImage: "circle.fill")
+                .labelStyle(StatusLabelStyle(tint: .orange))
+        } else if !status.isModelsReady {
             Label("Loading speech model…", systemImage: "circle.dotted")
                 .labelStyle(StatusLabelStyle(tint: .secondary))
         } else if let shortcut = status.shortcut {
