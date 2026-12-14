@@ -258,10 +258,9 @@ private struct FloatingGlassOverlay: View {
 
     private var iconColor: Color {
         switch presentation.displayState {
-        case .recording: .flowstayBlue
+        case .recording, .warming, .processing: .primary
         case .success: .green
         case .error: .red
-        case .warming, .processing: .primary
         }
     }
 
