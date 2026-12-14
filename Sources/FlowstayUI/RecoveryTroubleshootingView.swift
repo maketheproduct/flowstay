@@ -435,351 +435,193 @@ public struct RecoveryTroubleshootingView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-                .padding(.horizontal, 24)
-                .padding(.top, 24)
-                .padding(.bottom, 20)
-
-            Divider()
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    summaryCard
-                    if !viewModel.actionableCards.isEmpty {
-                        actionableSection
-                    }
-                    if !viewModel.limitationCards.isEmpty {
-                        limitationsSection
-                    }
-                    if !viewModel.additionalActions.isEmpty {
-                        additionalActionsSection
-                    }
-                    advancedDetailsSection
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    header
                 }
-                .padding(24)
-            }
 
-            Divider()
+                Section {
+                    ForEach(Array(viewModel.summaryRows.enumerated()), id: \.offset) { _, row in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(row.title)
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Text(row.message)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+
+                if !viewModel.actionableCards.isEmpty {
+                    Section("Recommended Fixes") {
+                        ForEach(viewModel.actionableCards) { card in
+                            cardRow(card)
+                        }
+                    }
+                }
+
+                if !viewModel.limitationCards.isEmpty {
+                    Section("For This Launch") {
+                        ForEach(viewModel.limitationCards) { card in
+                            cardRow(card)
+                        }
+                    }
+                }
+
+                if !viewModel.additionalActions.isEmpty {
+                    Section("More Options") {
+                        ForEach(viewModel.additionalActions) { action in
+                            LabeledContent {
+                                Button("Run") { viewModel.apply(action.action) }
+                            } label: {
+                                Text(action.title)
+                                Text(action.action.requiresRestart
+                                    ? "\(action.detail) Only use this if you want the next launch to start fresh."
+                                    : action.detail)
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    DisclosureGroup("Technical Details", isExpanded: $viewModel.isShowingAdvancedDetails) {
+                        technicalDetails
+                    }
+                } footer: {
+                    Text("Report a Problem shares these startup diagnostics with support.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
 
             footer
-                .padding(.horizontal, 24)
-                .padding(.vertical, 18)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 14)
         }
-        .frame(minWidth: 720, minHeight: 620)
-        .background(Color(NSColor.windowBackgroundColor))
+        .frame(minWidth: 640, minHeight: 560)
         .onAppear {
             viewModel.refresh()
         }
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(viewModel.primaryTitle, systemImage: "wrench.and.screwdriver.fill")
-                .font(.albertSans(28, weight: .bold))
-                .foregroundStyle(.primary)
-
-            Text(autoPresented ? viewModel.primaryMessage : "Review the suggested fixes and keep the technical details tucked away unless you need them.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private var summaryCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            ForEach(Array(viewModel.summaryRows.enumerated()), id: \.offset) { _, row in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(row.title)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Text(row.message)
-                        .font(.subheadline)
-                        .foregroundStyle(.primary)
-                }
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: "wrench.and.screwdriver.fill")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(Color.orange.gradient, in: .rect(cornerRadius: 11, style: .continuous))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(viewModel.primaryTitle)
+                    .font(.albertSans(22, weight: .semibold))
+                Text(autoPresented ? viewModel.primaryMessage : "Review the suggested fixes. Technical details are below if you need them.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(18)
-        .background(Color.orange.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .padding(.vertical, 4)
     }
 
-    private var actionableSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Recommended fixes")
-                .font(.headline)
-
-            ForEach(viewModel.actionableCards) { card in
-                cardView(card)
+    @ViewBuilder
+    private var technicalDetails: some View {
+        if let context = viewModel.snapshot.launchContext {
+            LabeledContent("Build", value: context.buildIdentifier)
+            LabeledContent("Startup step", value: context.previousIncompleteStage?.rawValue ?? "unknown")
+            LabeledContent("Safer startup", value: context.recoveryMode ? "On" : "Off")
+            LabeledContent("Recovery count", value: "\(context.crashLoopCount)")
+        }
+        LabeledContent("Paused features", value: viewModel.skippedSubsystemsDescription)
+        if let logPath = viewModel.snapshot.diagnosticsLogURL?.path {
+            LabeledContent("Diagnostics log") {
+                Text(logPath).textSelection(.enabled)
             }
         }
-    }
-
-    private var limitationsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("What to expect for this launch")
-                .font(.headline)
-
-            ForEach(viewModel.limitationCards) { card in
-                cardView(card)
+        ForEach(viewModel.snapshot.automaticRepairs) { repair in
+            LabeledContent("Repaired") {
+                Text("\(repair.title): \(repair.detail)").textSelection(.enabled)
             }
         }
-    }
-
-    private var additionalActionsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("More options")
-                .font(.headline)
-
-            ForEach(viewModel.additionalActions) { action in
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(action.title)
-                            .font(.subheadline.weight(.semibold))
-                        Text(action.detail)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        if action.action.requiresRestart {
-                            Text("Use this only if you want the next launch to start fresh.")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-
-                    Spacer()
-
-                    Button("Run") {
-                        viewModel.apply(action.action)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                }
-                .padding(16)
-                .background(Color(NSColor.controlBackgroundColor))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
-        }
-    }
-
-    private var advancedDetailsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            DisclosureGroup(
-                isExpanded: $viewModel.isShowingAdvancedDetails,
-                content: {
-                    VStack(alignment: .leading, spacing: 16) {
-                        technicalSummary
-
-                        if !viewModel.advancedChecks.isEmpty {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text("Technical checks")
-                                    .font(.subheadline.weight(.semibold))
-
-                                ForEach(viewModel.advancedChecks) { check in
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        HStack(alignment: .firstTextBaseline) {
-                                            Text(check.title)
-                                                .font(.caption.weight(.semibold))
-                                            Spacer()
-                                            statusBadge(for: check.status)
-                                        }
-                                        Text(check.detail)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                            .textSelection(.enabled)
-                                    }
-                                    .padding(12)
-                                    .background(Color(NSColor.controlBackgroundColor))
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                                }
-                            }
-                        }
-                    }
-                    .padding(.top, 12)
-                },
-                label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Advanced details")
-                            .font(.headline)
-                        Text("Show technical startup information and the details included in a support report.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            )
-        }
-    }
-
-    private var technicalSummary: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Technical summary")
-                .font(.subheadline.weight(.semibold))
-
-            if let context = viewModel.snapshot.launchContext {
-                detailRow(label: "Build", value: context.buildIdentifier)
-                detailRow(label: "Startup step", value: context.previousIncompleteStage?.rawValue ?? "unknown")
-                detailRow(label: "Safer startup active", value: context.recoveryMode ? "Yes" : "No")
-                detailRow(label: "Recovery count", value: "\(context.crashLoopCount)")
-            }
-
-            detailRow(label: "Paused features", value: viewModel.skippedSubsystemsDescription)
-
-            if let logPath = viewModel.snapshot.diagnosticsLogURL?.path {
-                detailRow(label: "Diagnostics log", value: logPath)
-            }
-
-            if !viewModel.snapshot.automaticRepairs.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Automatic repairs already applied")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-
-                    ForEach(viewModel.snapshot.automaticRepairs) { repair in
-                        Text("- \(repair.title): \(repair.detail)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                    }
-                }
-                .padding(.top, 4)
+        ForEach(viewModel.advancedChecks) { check in
+            LabeledContent {
+                statusBadge(for: check.status)
+            } label: {
+                Text(check.title)
+                Text(check.detail).textSelection(.enabled)
             }
         }
     }
 
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Need help instead?")
-                    .font(.caption.weight(.semibold))
+        HStack(spacing: 12) {
+            if let statusMessage = viewModel.statusMessage {
+                Text(statusMessage)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
-                Text("Report a Problem shares startup diagnostics so support can understand what happened. You can review the technical details above first if you want.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                if let statusMessage = viewModel.statusMessage {
-                    Text(statusMessage)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
             }
-
-            HStack(spacing: 12) {
-                Button("Not Now") {
-                    onContinue()
-                }
-                .buttonStyle(.bordered)
-
-                Spacer()
-
-                Button("Report a Problem") {
-                    viewModel.reportProblem()
-                }
-                .buttonStyle(.bordered)
-
-                Button(viewModel.primaryActionTitle) {
-                    viewModel.applyRecommendedRepairs()
-                }
+            Spacer()
+            Button("Not Now", action: onContinue)
+                .keyboardShortcut(.cancelAction)
+            Button("Report a Problem…") { viewModel.reportProblem() }
+            Button(viewModel.primaryActionTitle) { viewModel.applyRecommendedRepairs() }
+                .keyboardShortcut(.defaultAction)
                 .buttonStyle(.borderedProminent)
                 .disabled(!viewModel.canRestartNormally)
-            }
         }
+        .controlSize(.large)
     }
 
-    private func cardView(_ card: RecoveryPresentationCard) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private func cardRow(_ card: RecoveryPresentationCard) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(card.title)
-                    .font(.subheadline.weight(.semibold))
+                Text(card.title).font(.headline)
                 Spacer()
                 cardBadge(for: card.style)
             }
-
             Text(card.message)
-                .font(.caption)
                 .foregroundStyle(.secondary)
-
+                .fixedSize(horizontal: false, vertical: true)
             if !card.actions.isEmpty {
                 HStack(spacing: 8) {
                     ForEach(card.actions) { action in
-                        Button(action.title) {
-                            viewModel.apply(action.action)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        Button(action.title) { viewModel.apply(action.action) }
                     }
                 }
             }
         }
-        .padding(16)
-        .background(Color(NSColor.controlBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func detailRow(label: String, value: String) -> some View {
-        HStack(alignment: .top) {
-            Text(label)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 120, alignment: .leading)
-            Text(value)
-                .font(.caption)
-                .textSelection(.enabled)
-        }
+        .padding(.vertical, 4)
     }
 
     private func cardBadge(for style: RecoveryCardStyle) -> some View {
-        switch style {
-        case .actionable:
-            return AnyView(
-                Text("Can fix")
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.orange.opacity(0.14))
-                    .foregroundStyle(Color.orange)
-                    .clipShape(Capsule())
-            )
-        case .limitation:
-            return AnyView(
-                Text("Temporary")
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.blue.opacity(0.14))
-                    .foregroundStyle(Color.blue)
-                    .clipShape(Capsule())
-            )
-        case .info:
-            return AnyView(
-                Text("Info")
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.secondary.opacity(0.12))
-                    .foregroundStyle(.secondary)
-                    .clipShape(Capsule())
-            )
+        let (title, tint): (String, Color) = switch style {
+        case .actionable: ("Can fix", .orange)
+        case .limitation: ("Temporary", .blue)
+        case .info: ("Info", .secondary)
         }
+        return Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(tint.opacity(0.14), in: .capsule)
     }
 
     private func statusBadge(for status: RecoveryCheckStatus) -> some View {
         Text(status.displayName)
             .font(.caption.weight(.semibold))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(statusColor(for: status).opacity(0.14))
             .foregroundStyle(statusColor(for: status))
-            .clipShape(Capsule())
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(statusColor(for: status).opacity(0.14), in: .capsule)
     }
 
     private func statusColor(for status: RecoveryCheckStatus) -> Color {
         switch status {
-        case .healthy:
-            .green
-        case .warning:
-            .orange
-        case .repairable:
-            .red
-        case .unknown:
-            .secondary
+        case .healthy: .green
+        case .warning: .orange
+        case .repairable: .red
+        case .unknown: .secondary
         }
     }
 }

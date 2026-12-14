@@ -2,7 +2,6 @@ import Foundation
 
 /// Errors that can occur during persona processing
 public nonisolated enum PersonasError: LocalizedError, Sendable {
-    case requiresMacOS26
     case appleIntelligenceUnavailable
     case providerNotConfigured(provider: String)
     case noInstructionSelected
@@ -11,8 +10,6 @@ public nonisolated enum PersonasError: LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .requiresMacOS26:
-            "Personas require macOS 26 or later."
         case .appleIntelligenceUnavailable:
             "Apple Intelligence is not available on this system."
         case let .providerNotConfigured(provider):
@@ -28,8 +25,6 @@ public nonisolated enum PersonasError: LocalizedError, Sendable {
 
     public var recoverySuggestion: String? {
         switch self {
-        case .requiresMacOS26:
-            "Update to macOS 26 to use AI-powered personas."
         case .appleIntelligenceUnavailable:
             "Enable Apple Intelligence in System Settings or upgrade your Mac."
         case let .providerNotConfigured(provider):

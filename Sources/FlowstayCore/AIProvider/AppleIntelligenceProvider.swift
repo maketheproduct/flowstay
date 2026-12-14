@@ -1,7 +1,6 @@
 import Foundation
 
 /// AI provider wrapper for Apple Intelligence (macOS 26+)
-@available(macOS 26, *)
 public struct AppleIntelligenceProvider: AIProviderProtocol {
     public let providerId = AIProviderIdentifier.appleIntelligence.rawValue
     public let displayName = AIProviderIdentifier.appleIntelligence.displayName

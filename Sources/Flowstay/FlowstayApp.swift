@@ -3,6 +3,7 @@ import Combine
 import FlowstayCore
 import FlowstayPermissions
 import FlowstayUI
+import KeyboardShortcuts
 import os
 import SwiftUI
 
@@ -26,10 +27,13 @@ class FlowstayAppDelegate: NSObject, NSApplicationDelegate, MenuBarPopoverContro
     private var popover: NSPopover!
     private var popoverOutsideClickMonitor: Any?
     private var cancellables = Set<AnyCancellable>()
+    private var holdInputSourceTask: Task<Void, Never>?
+    private let menuBarStatus = MenuBarStatus()
 
     // MARK: - Windows
 
     private var settingsWindow: NSWindow?
+    private var settingsBridge: SettingsLiveBridge?
     private var onboardingWindow: NSWindow?
     private var recoveryWindow: NSWindow?
     private var onboardingWindowDelegate: OnboardingWindowDelegate?
@@ -247,6 +251,7 @@ class FlowstayAppDelegate: NSObject, NSApplicationDelegate, MenuBarPopoverContro
         recoveryWindow = nil
         recoveryWindowDelegate = nil
         settingsWindow = nil
+        settingsBridge = nil
         overlayWindowController = nil
     }
 
@@ -539,34 +544,36 @@ class FlowstayAppDelegate: NSObject, NSApplicationDelegate, MenuBarPopoverContro
         popover.behavior = .transient
         popover.animates = true
 
-        let popoverSize = preferredPopoverSize()
-
-        // Set explicit content size for reliable positioning
-        popover.contentSize = popoverSize
-
-        installPopoverContent(size: popoverSize, appearance: statusItem?.button?.effectiveAppearance)
+        refreshMenuBarStatus()
+        installPopoverContent(appearance: statusItem?.button?.effectiveAppearance)
 
         logger.info("[AppDelegate] ✅ Status item and popover configured with MenuBarView")
     }
 
     @MainActor
-    private func makeMenuBarRootView() -> MenuBarView {
-        MenuBarView(
-            appState: appState,
-            engineCoordinator: engineCoordinator,
-            permissionManager: permissionManager
-        )
+    private func installPopoverContent(appearance: NSAppearance?) {
+        if popover.contentViewController == nil {
+            let hostingController = NSHostingController(rootView: MenuBarView(appState: appState, status: menuBarStatus))
+            // The popover follows the SwiftUI content's size as notices and history come and go.
+            hostingController.sizingOptions = [.preferredContentSize]
+            popover.contentViewController = hostingController
+        }
+        popover.contentViewController?.view.appearance = appearance
+        popover.appearance = appearance
     }
 
+    /// Copies the values the popover shows from the services. Recording and model readiness are also
+    /// pushed live from their observers; the rest only matter when the popover opens.
     @MainActor
-    private func installPopoverContent(size: CGSize, appearance: NSAppearance?) {
-        let hostingController = NSHostingController(rootView: makeMenuBarRootView())
-        hostingController.view.frame = NSRect(x: 0, y: 0, width: size.width, height: size.height)
-        hostingController.view.appearance = appearance
-
-        popover.appearance = appearance
-        popover.contentSize = size
-        popover.contentViewController = hostingController
+    private func refreshMenuBarStatus() {
+        menuBarStatus.isRecording = engineCoordinator.isRecording
+        menuBarStatus.isModelsReady = engineCoordinator.isModelsReady
+        menuBarStatus.criticalPermissionsGranted = permissionManager.criticalPermissionsGranted
+        menuBarStatus.onboardingComplete = UserDefaults.standard.hasCompletedOnboarding
+        let recovery = StartupRecoveryManager.shared.snapshot
+        menuBarStatus.recoveryNeeded = recovery.isDegradedLaunch
+        menuBarStatus.recoverySummary = MenuBarStatus.recoverySummary(for: recovery)
+        menuBarStatus.shortcut = KeyboardShortcuts.getShortcut(for: .toggleDictation).map(safeShortcutDescription)
     }
 
     @MainActor
@@ -609,6 +616,7 @@ class FlowstayAppDelegate: NSObject, NSApplicationDelegate, MenuBarPopoverContro
                     stopHoldToTalkAfterTransition = false
                 }
 
+                menuBarStatus.isRecording = isRecording
                 updateStatusIcon(isRecording: isRecording)
                 handleOverlayRecordingTransition(isRecording: isRecording)
                 previousRecordingState = isRecording
@@ -629,6 +637,7 @@ class FlowstayAppDelegate: NSObject, NSApplicationDelegate, MenuBarPopoverContro
             .receive(on: DispatchQueue.main)
             .sink { [weak self] isReady in
                 guard let self else { return }
+                menuBarStatus.isModelsReady = isReady
                 guard isReady else { return }
                 guard queuedStartRequest else { return }
                 let queuedElapsed = isHoldToTalkHotkeyPressed ? nil : queuedStartRequestedAt.map {
@@ -658,13 +667,12 @@ class FlowstayAppDelegate: NSObject, NSApplicationDelegate, MenuBarPopoverContro
 
     @MainActor
     private func setupHoldInputSourceObserver() {
-        appState.$holdToTalkInputSource
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { source in
+        guard let appState else { return }
+        holdInputSourceTask = Task { @MainActor in
+            for await source in Observations({ appState.holdToTalkInputSource }) {
                 GlobalShortcutsManager.setHoldInputSource(source)
             }
-            .store(in: &cancellables)
+        }
     }
 
     @MainActor
@@ -1305,9 +1313,9 @@ extension FlowstayAppDelegate {
             return
         }
 
-        let popoverSize = preferredPopoverSize()
         let appearance = button.window?.effectiveAppearance ?? button.effectiveAppearance
-        installPopoverContent(size: popoverSize, appearance: appearance)
+        refreshMenuBarStatus()
+        installPopoverContent(appearance: appearance)
         popover.contentViewController?.view.layoutSubtreeIfNeeded()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         // A menu bar app is not active, so .transient alone never sees clicks in other apps.
@@ -1336,17 +1344,6 @@ extension FlowstayAppDelegate {
             NSEvent.removeMonitor(monitor)
             popoverOutsideClickMonitor = nil
         }
-    }
-
-    @MainActor
-    private func preferredPopoverSize() -> CGSize {
-        MenuBarView.preferredPopoverSize(
-            criticalPermissionsGranted: permissionManager.criticalPermissionsGranted,
-            onboardingComplete: UserDefaults.standard.hasCompletedOnboarding,
-            recoveryActive: StartupRecoveryManager.shared.snapshot.isDegradedLaunch,
-            modelsReady: engineCoordinator.isModelsReady,
-            isRecording: engineCoordinator.isRecording
-        )
     }
 
     func toggleTranscriptionFromMenuBar() {
@@ -1401,25 +1398,24 @@ extension FlowstayAppDelegate {
             NSApp.activate(ignoringOtherApps: true)
             existingWindow.makeKeyAndOrderFront(nil)
             refreshWindowContentAfterPresentation(existingWindow)
+            settingsBridge?.refreshAll()
             return
         }
 
-        let settingsView = TabbedSettingsView(
-            appState: appState,
-            engineCoordinator: engineCoordinator,
-            permissionManager: permissionManager
-        )
-
-        let hostingController = NSHostingController(rootView: settingsView)
+        let bridge = SettingsLiveBridge(engineCoordinator: engineCoordinator, permissionManager: permissionManager)
+        settingsBridge = bridge
+        let hostingController = NSHostingController(rootView: SettingsWindowView(appState: appState, bridge: bridge))
 
         let window = NSWindow(contentViewController: hostingController)
         window.title = "Flowstay Settings"
-        window.styleMask = [.titled, .closable, .miniaturizable]
-        window.titlebarAppearsTransparent = true
-        window.isMovableByWindowBackground = true
-        window.backgroundColor = .windowBackgroundColor
-        window.setContentSize(NSSize(width: 860, height: 620))
-        window.center()
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        window.toolbarStyle = .unified
+        window.titlebarSeparatorStyle = .automatic
+        window.setContentSize(NSSize(width: 820, height: 640))
+        if !window.setFrameUsingName("FlowstaySettings") {
+            window.center()
+        }
+        window.setFrameAutosaveName("FlowstaySettings")
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         refreshWindowContentAfterPresentation(window)
@@ -1745,6 +1741,15 @@ private final class RecoveryWindowDelegate: NSObject, NSWindowDelegate, @uncheck
 @main
 struct FlowstayMain {
     static func main() {
+        #if DEBUG
+            if DesignGalleryRunner.shouldRun(arguments: CommandLine.arguments) {
+                MainActor.assumeIsolated {
+                    DesignGalleryRunner.run(arguments: CommandLine.arguments)
+                }
+                return
+            }
+        #endif
+
         let app = NSApplication.shared
         let delegate = FlowstayAppDelegate()
         app.delegate = delegate

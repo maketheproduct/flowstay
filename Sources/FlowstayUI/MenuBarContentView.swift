@@ -1,713 +1,456 @@
-import AVFoundation
+import AppKit
 import FlowstayCore
+import Observation
 import SwiftUI
 
-/// Clean, minimal menu bar dropdown content
-public struct MenuBarView: View {
-    public static let popoverWidth: CGFloat = 340
-    private static let basePopoverHeight: CGFloat = 400
-    private static let bannerHeight: CGFloat = 72
+/// What the menu bar popover shows about the app, kept separate from the engine so the popover
+/// only redraws when one of these values changes (not on every audio buffer). Updated on the main thread.
+@Observable
+public final class MenuBarStatus {
+    public var isRecording = false
+    public var isModelsReady = false
+    public var criticalPermissionsGranted = true
+    public var onboardingComplete = true
+    public var recoveryNeeded = false
+    public var recoverySummary = ""
+    /// Display string for the start/stop shortcut, e.g. "⌥Space".
+    public var shortcut: String?
 
-    @ObservedObject var appState: AppState
-    @ObservedObject var engineCoordinator: EngineCoordinatorViewModel
-    @ObservedObject var permissionManager: PermissionManager
+    public init() {}
 
-    @State private var hoveredTranscript: UUID?
-    @State private var pulseTimer: Timer?
-    @State private var animationPhase = 0
-    // NOTE: openWindow removed - now using MenuBarHelper.openSettings/openOnboarding via AppDelegate
+    public static func recoverySummary(for snapshot: StartupRecoverySnapshot) -> String {
+        let names = snapshot.skippedSubsystems.map {
+            switch $0 {
+            case .globalShortcuts: "shortcuts"
+            case .autoUpdate: "automatic updates"
+            }
+        }
+        switch names.count {
+        case 0: return "Some features are limited until you review the suggested fixes."
+        case 1: return "\(names[0].capitalized) are limited until you review the suggested fixes."
+        default: return "Some features like \(names.joined(separator: " and ")) are limited."
+        }
+    }
+}
+
+/// Actions the popover can trigger. Defaults route through `MenuBarHelper`.
+public struct MenuBarActions {
+    public var toggleTranscription: () -> Void
+    public var openSettings: () -> Void
+    public var openOnboarding: () -> Void
+    public var openRecovery: () -> Void
+    public var quit: () -> Void
 
     public init(
-        appState: AppState,
-        engineCoordinator: EngineCoordinatorViewModel,
-        permissionManager: PermissionManager
+        toggleTranscription: @escaping () -> Void = { MenuBarHelper.toggleTranscription() },
+        openSettings: @escaping () -> Void = { MenuBarHelper.openSettings() },
+        openOnboarding: @escaping () -> Void = { MenuBarHelper.openOnboarding() },
+        openRecovery: @escaping () -> Void = { MenuBarHelper.openRecovery() },
+        quit: @escaping () -> Void = {
+            // Let open sheets and modals dismiss before terminating.
+            NotificationCenter.default.post(name: Notification.Name("FlowstayWillTerminate"), object: nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                NSApplication.shared.terminate(nil)
+            }
+        }
     ) {
+        self.toggleTranscription = toggleTranscription
+        self.openSettings = openSettings
+        self.openOnboarding = openOnboarding
+        self.openRecovery = openRecovery
+        self.quit = quit
+    }
+}
+
+/// The menu bar popover: status, recent transcripts and the main actions.
+public struct MenuBarView: View {
+    public static let popoverWidth: CGFloat = 340
+    private static let historyLimit = 10
+
+    @Bindable var appState: AppState
+    let status: MenuBarStatus
+    let actions: MenuBarActions
+
+    public init(appState: AppState, status: MenuBarStatus, actions: MenuBarActions = MenuBarActions()) {
         self.appState = appState
-        self.engineCoordinator = engineCoordinator
-        self.permissionManager = permissionManager
-    }
-
-    public static func preferredPopoverSize(
-        criticalPermissionsGranted: Bool,
-        onboardingComplete: Bool,
-        recoveryActive: Bool,
-        modelsReady: Bool,
-        isRecording: Bool
-    ) -> CGSize {
-        CGSize(
-            width: popoverWidth,
-            height: preferredPopoverHeight(
-                criticalPermissionsGranted: criticalPermissionsGranted,
-                onboardingComplete: onboardingComplete,
-                recoveryActive: recoveryActive,
-                modelsReady: modelsReady,
-                isRecording: isRecording
-            )
-        )
-    }
-
-    public static func preferredPopoverHeight(
-        criticalPermissionsGranted: Bool,
-        onboardingComplete: Bool,
-        recoveryActive: Bool,
-        modelsReady: Bool,
-        isRecording: Bool
-    ) -> CGFloat {
-        basePopoverHeight + CGFloat(visibleBannerCount(
-            criticalPermissionsGranted: criticalPermissionsGranted,
-            onboardingComplete: onboardingComplete,
-            recoveryActive: recoveryActive,
-            modelsReady: modelsReady,
-            isRecording: isRecording
-        )) * bannerHeight
-    }
-
-    static func visibleBannerCount(
-        criticalPermissionsGranted: Bool,
-        onboardingComplete: Bool,
-        recoveryActive: Bool,
-        modelsReady: Bool,
-        isRecording: Bool
-    ) -> Int {
-        var count = 0
-
-        if !criticalPermissionsGranted {
-            count += 1
-        }
-
-        if !onboardingComplete, criticalPermissionsGranted {
-            count += 1
-        }
-
-        if recoveryActive {
-            count += 1
-        }
-
-        if criticalPermissionsGranted, !modelsReady, !isRecording {
-            count += 1
-        }
-
-        return count
+        self.status = status
+        self.actions = actions
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            // Header with recording status
-            headerSection
+        VStack(alignment: .leading, spacing: 0) {
+            header
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
                 .padding(.bottom, 12)
 
-            Divider()
-                .padding(.vertical, 4)
+            if !notices.isEmpty {
+                VStack(spacing: 6) {
+                    ForEach(notices) { notice in
+                        MenuBarNoticeRow(notice: notice)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
+            }
 
-            // Recent transcripts / History (always show for consistent layout)
-            recentTranscriptsSection
-                .padding(.vertical, 8)
-            Divider()
-                .padding(.vertical, 4)
+            history
 
-            // Actions
-            actionsSection
-                .padding(.top, 8)
+            VStack(spacing: 10) {
+                recordButton
+                footer
+            }
+            .padding(12)
         }
         .frame(width: Self.popoverWidth)
-        .frame(maxHeight: .infinity)
-        .padding(.vertical, 16)
-        .frame(height: preferredPopoverHeight)
     }
 
-    // MARK: - Header Section
+    // MARK: - Header
 
-    private var preferredPopoverHeight: CGFloat {
-        Self.preferredPopoverHeight(
-            criticalPermissionsGranted: permissionManager.criticalPermissionsGranted,
-            onboardingComplete: UserDefaults.standard.hasCompletedOnboarding,
-            recoveryActive: recoverySnapshot.isDegradedLaunch,
-            modelsReady: engineCoordinator.isModelsReady,
-            isRecording: engineCoordinator.isRecording
-        )
+    private var header: some View {
+        HStack(spacing: 10) {
+            FlowstayAppIcon(size: 34)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Flowstay")
+                    .font(.albertSans(15, weight: .semibold))
+                statusLine
+            }
+
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
     }
 
-    private var headerSection: some View {
-        VStack(spacing: 8) {
-            HStack {
-                Image(systemName: engineCoordinator.isRecording ? "mic.circle.fill" : "mic.circle")
-                    .font(.system(size: 24))
-                    .foregroundStyle(engineCoordinator.isRecording ? .red : .secondary)
-                    .scaleEffect(engineCoordinator.isRecording ? (animationPhase == 0 ? 1.0 : 1.1) : 1.0)
-                    .onChange(of: engineCoordinator.isRecording) { _, newValue in
-                        if newValue {
-                            startPulseAnimation()
-                        } else {
-                            stopPulseAnimation()
-                        }
-                    }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(statusText)
-                        .font(.system(size: 14, weight: .medium))
-                }
-
-                Spacer()
-
-                // Audio level indicator
-                if engineCoordinator.isRecording {
-                    AudioLevelIndicator(level: engineCoordinator.audioLevel)
-                        .frame(width: 60, height: 20)
-                }
-            }
-            .padding(.horizontal, 16)
-
-            // Permission warnings
-            if !permissionManager.criticalPermissionsGranted {
-                HStack(spacing: 4) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.orange)
-
-                    Text("Permissions needed")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-
-                    Spacer()
-
-                    Text("Fix")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Color.flowstayBlue)
-                        .padding(.vertical, 2)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            openOnboardingWindow()
-                        }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 4)
-                .background(Color.orange.opacity(0.1))
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .padding(.horizontal, 16)
-            }
-
-            if !UserDefaults.standard.hasCompletedOnboarding, permissionManager.criticalPermissionsGranted {
-                HStack(spacing: 6) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.blue)
-
-                    Text(engineCoordinator.isModelsReady ? "Setup incomplete" : "Setup paused")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-
-                    Spacer()
-
-                    Text("Resume")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.flowstayBlue)
-                        .padding(.vertical, 2)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            openOnboardingWindow()
-                        }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 4)
-                .background(Color.blue.opacity(0.08))
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .padding(.horizontal, 16)
-            }
-
-            if recoverySnapshot.isDegradedLaunch {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "wrench.and.screwdriver.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.orange)
-                        .padding(.top, 2)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Startup issue detected")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(recoverySummaryText)
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    Spacer(minLength: 8)
-
-                    Text("Fix")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.flowstayBlue)
-                        .fixedSize()
-                        .padding(.vertical, 2)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            openRecoveryWindow()
-                        }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .background(Color.orange.opacity(0.1))
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .padding(.horizontal, 16)
-            }
-
-            // Model loading indicator (shown while pre-loading on launch)
-            if permissionManager.criticalPermissionsGranted, !engineCoordinator.isModelsReady, !engineCoordinator.isRecording {
-                HStack(spacing: 6) {
-                    ProgressView()
-                        .scaleEffect(0.7)
-                        .frame(width: 14, height: 14)
-
-                    Text("Loading speech models...")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 4)
-                .background(Color.blue.opacity(0.08))
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .padding(.horizontal, 16)
-            }
+    @ViewBuilder
+    private var statusLine: some View {
+        if status.isRecording {
+            Label("Transcribing…", systemImage: "circle.fill")
+                .labelStyle(StatusLabelStyle(tint: .red))
+        } else if status.criticalPermissionsGranted, !status.isModelsReady {
+            Label("Loading speech model…", systemImage: "circle.dotted")
+                .labelStyle(StatusLabelStyle(tint: .secondary))
+        } else if let shortcut = status.shortcut {
+            Text("Ready · press \(shortcut) in any app")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else {
+            Text("Ready")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
-    // MARK: - Recent Transcripts Section
+    // MARK: - Notices
 
-    private var recentTranscriptsSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private var notices: [MenuBarNotice] {
+        var notices: [MenuBarNotice] = []
+        if !status.criticalPermissionsGranted {
+            notices.append(MenuBarNotice(
+                id: "permissions",
+                symbol: "exclamationmark.triangle.fill",
+                tint: .orange,
+                title: "Permissions needed",
+                detail: "Flowstay needs microphone access to transcribe.",
+                actionTitle: "Fix",
+                action: actions.openOnboarding
+            ))
+        } else if !status.onboardingComplete {
+            notices.append(MenuBarNotice(
+                id: "setup",
+                symbol: "sparkles",
+                tint: .flowstayBlue,
+                title: status.isModelsReady ? "Finish setting up" : "Setup paused",
+                detail: nil,
+                actionTitle: "Resume",
+                action: actions.openOnboarding
+            ))
+        }
+        if status.recoveryNeeded {
+            notices.append(MenuBarNotice(
+                id: "recovery",
+                symbol: "wrench.and.screwdriver.fill",
+                tint: .orange,
+                title: "Startup issue detected",
+                detail: status.recoverySummary,
+                actionTitle: "Fix",
+                action: actions.openRecovery
+            ))
+        }
+        return notices
+    }
+
+    // MARK: - History
+
+    private var history: some View {
+        VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("History")
-                    .font(.system(size: 11, weight: .medium))
+                Text("Recent")
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
-
                 Spacer()
-
                 if !appState.recentTranscripts.isEmpty {
-                    Button {
-                        DispatchQueue.main.async {
-                            appState.recentTranscripts.removeAll()
-                        }
-                    } label: {
-                        Text("Clear")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Color.flowstayBlue)
-                            .padding(.vertical, 2)
-                            .contentShape(Rectangle())
+                    Button("Clear") {
+                        appState.recentTranscripts.removeAll()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.borderless)
+                    .font(.subheadline)
                 }
             }
             .padding(.horizontal, 16)
+            .padding(.bottom, 2)
 
             if appState.recentTranscripts.isEmpty {
-                // Empty state placeholder
-                VStack {
-                    Spacer()
-                    Text("Use your Flowstay shortcut to start transcribing in any app")
-                        .font(.system(size: 12))
+                VStack(spacing: 8) {
+                    Image(systemName: "text.bubble")
+                        .font(.system(size: 26, weight: .light))
+                        .foregroundStyle(.tertiary)
+                    Text(emptyHistoryHint)
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
-                    Spacer()
                 }
+                .padding(.horizontal, 32)
                 .frame(maxWidth: .infinity)
-                .frame(height: 200)
-                .padding(.horizontal, 16)
+                .frame(height: 150)
             } else {
                 ScrollView {
-                    VStack(spacing: 4) {
-                        ForEach(appState.recentTranscripts.prefix(10)) { transcript in
+                    LazyVStack(spacing: 2) {
+                        ForEach(appState.recentTranscripts.prefix(Self.historyLimit)) { transcript in
                             TranscriptRow(
                                 transcript: transcript,
-                                appState: appState,
-                                isHovered: hoveredTranscript == transcript.id,
-                                onHover: { hoveredTranscript = $0 ? transcript.id : nil },
-                                onCopy: { copyToClipboard(transcript.text) }
+                                persona: persona(for: transcript)
                             )
                         }
                     }
+                    .padding(.horizontal, 8)
                 }
-                .frame(maxHeight: 300)
+                .scrollIndicators(.automatic)
+                .frame(maxHeight: 290)
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
-    // MARK: - Actions Section
+    private var emptyHistoryHint: String {
+        if let shortcut = status.shortcut {
+            return "Press \(shortcut) in any app to start transcribing."
+        }
+        return "Use your Flowstay shortcut to start transcribing in any app."
+    }
 
-    private var actionsSection: some View {
-        VStack(spacing: 12) {
-            // Modern recording button
-            ModernRecordingButton(
-                isRecording: engineCoordinator.isRecording,
-                action: {
-                    DispatchQueue.main.async {
-                        MenuBarHelper.toggleTranscription()
-                    }
+    private func persona(for transcript: TranscriptItem) -> Persona? {
+        guard transcript.wasProcessed, let personaId = transcript.personaId else { return nil }
+        return appState.allPersonas.first { $0.id == personaId }
+    }
+
+    // MARK: - Actions
+
+    private var recordButton: some View {
+        Button(action: actions.toggleTranscription) {
+            HStack(spacing: 8) {
+                Image(systemName: status.isRecording ? "stop.fill" : "mic.fill")
+                    .contentTransition(.symbolEffect(.replace))
+                Text(status.isRecording ? "Stop Transcription" : "Start Transcription")
+                Spacer(minLength: 0)
+                if let shortcut = status.shortcut {
+                    Text(shortcut)
+                        .font(.callout.monospaced())
+                        .opacity(0.75)
                 }
-            )
-            .padding(.horizontal, 16)
+            }
+            .font(.body.weight(.semibold))
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.flowstayProminent(tint: status.isRecording ? .red : .flowstayBlue))
+        .disabled(!status.criticalPermissionsGranted)
+    }
 
-            // Bottom actions
-            HStack(spacing: 12) {
-                Button(action: openSettingsWindow) { menuActionLabel(title: "Settings", systemImage: "gear") }
-                    .buttonStyle(.plain)
+    private var footer: some View {
+        HStack {
+            Button("Settings…", action: actions.openSettings)
+                .keyboardShortcut(",", modifiers: .command)
+            Spacer()
+            Button("Quit Flowstay", action: actions.quit)
+                .keyboardShortcut("q", modifiers: .command)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 4)
+    }
+}
 
-                if recoverySnapshot.isDegradedLaunch {
-                    Button(action: openRecoveryWindow) {
-                        menuActionLabel(title: "Fix Startup Issues", systemImage: "wrench.and.screwdriver")
-                    }
-                    .buttonStyle(.plain)
-                }
+// MARK: - Notices
 
-                Spacer()
+private struct MenuBarNotice: Identifiable {
+    let id: String
+    let symbol: String
+    let tint: Color
+    let title: String
+    let detail: String?
+    let actionTitle: String
+    let action: () -> Void
+}
 
-                Button {
-                    // Post notification to allow modals to dismiss first
-                    NotificationCenter.default.post(name: Notification.Name("FlowstayWillTerminate"), object: nil)
+private struct MenuBarNoticeRow: View {
+    let notice: MenuBarNotice
 
-                    // Give modals time to dismiss before terminating
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        NSApplication.shared.terminate(nil)
-                    }
-                } label: {
-                    Text("Quit")
-                        .font(.system(size: 12))
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: notice.symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(notice.tint)
+                .frame(width: 18)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(notice.title)
+                    .font(.callout.weight(.medium))
+                if let detail = notice.detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(.caption)
                         .foregroundStyle(.secondary)
-                        .padding(.vertical, 2)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
-        }
-    }
-
-    // MARK: - Computed Properties
-
-    private var statusText: String {
-        if engineCoordinator.isRecording {
-            "Transcribing..."
-        } else if !engineCoordinator.isModelsReady, permissionManager.criticalPermissionsGranted {
-            "Loading models..."
-        } else {
-            "Ready to transcribe"
-        }
-    }
-
-    private var recoverySnapshot: StartupRecoverySnapshot {
-        StartupRecoveryManager.shared.snapshot
-    }
-
-    private var recoverySummaryText: String {
-        if recoverySnapshot.skippedSubsystems.isEmpty {
-            return "Some features are temporarily limited until you review the suggested fixes."
-        }
-
-        let names = recoverySnapshot.skippedSubsystems.map {
-            switch $0 {
-            case .globalShortcuts:
-                "shortcuts"
-            case .autoUpdate:
-                "automatic updates"
-            }
-        }
-
-        if names.count == 1 {
-            return "\(names[0].capitalized) are temporarily limited until you review the suggested fixes."
-        }
-
-        return "Some features like \(names.joined(separator: " and ")) are temporarily limited."
-    }
-
-    // MARK: - Helper Methods
-
-    private func copyToClipboard(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-    }
-
-    private func menuActionLabel(title: String, systemImage: String) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.system(size: 12))
-            .contentShape(Rectangle())
-    }
-
-    private func openSettingsWindow() {
-        DispatchQueue.main.async {
-            MenuBarHelper.openSettings()
-        }
-    }
-
-    private func openOnboardingWindow() {
-        DispatchQueue.main.async {
-            MenuBarHelper.openOnboarding()
-        }
-    }
-
-    private func openRecoveryWindow() {
-        DispatchQueue.main.async {
-            MenuBarHelper.openRecovery()
-        }
-    }
-
-    private func startPulseAnimation() {
-        // Reset phase and invalidate any existing timer
-        animationPhase = 0
-        pulseTimer?.invalidate()
-
-        // Create new timer that toggles the phase on main RunLoop
-        let timer = Timer(timeInterval: 0.8, repeats: true) { _ in
-            // Hop to the main actor for any state/object access to silence concurrency warnings
-            Task { @MainActor in
-                if !engineCoordinator.isRecording {
-                    pulseTimer?.invalidate()
-                    pulseTimer = nil
-                    return
-                }
-
-                withAnimation(.easeInOut(duration: 0.8)) {
-                    animationPhase = animationPhase == 0 ? 1 : 0
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
+
+            Spacer(minLength: 8)
+
+            Button(notice.actionTitle, action: notice.action)
+                .buttonStyle(.glass)
+                .controlSize(.small)
         }
-
-        RunLoop.main.add(timer, forMode: .common)
-        pulseTimer = timer
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(notice.tint.opacity(0.1), in: .rect(cornerRadius: 12, style: .continuous))
     }
+}
 
-    private func stopPulseAnimation() {
-        pulseTimer?.invalidate()
-        pulseTimer = nil
-        withAnimation(.default) {
-            animationPhase = 0
+private struct StatusLabelStyle: LabelStyle {
+    let tint: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon
+                .font(.system(size: 7))
+                .foregroundStyle(tint)
+            configuration.title
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 }
 
-// MARK: - Supporting Views
+// MARK: - Transcript Row
 
 struct TranscriptRow: View {
     let transcript: TranscriptItem
-    let appState: AppState
-    let isHovered: Bool
-    let onHover: (Bool) -> Void
-    let onCopy: () -> Void
+    let persona: Persona?
 
+    @State private var isHovered = false
     @State private var isExpanded = false
-    @State private var isHoveredOriginal = false
 
-    /// Expand when either a persona was used (to show before/after)
-    /// or when the text is long enough that the collapsed view truncates it
-    private var isLong: Bool {
-        transcript.text.count > 80 || transcript.text.contains("\n")
-    }
+    private static let relativeFormatter: RelativeDateTimeFormatter = {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .short
+        return formatter
+    }()
 
     private var isExpandable: Bool {
-        transcript.wasProcessed || isLong
+        persona != nil || transcript.text.count > 90 || transcript.text.contains("\n")
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // Main row (always visible)
-            HStack(alignment: .top, spacing: 8) {
-                // Disclosure indicator (always present for alignment, invisible if not processed)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    .frame(width: 12)
-                    .padding(.top, 2)
-                    .opacity(isExpandable ? 1 : 0)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(transcript.text)
+                .font(.callout)
+                .lineLimit(isExpanded ? nil : 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
 
+            HStack(spacing: 6) {
+                TimelineView(.everyMinute) { context in
+                    Text(Self.relativeFormatter.localizedString(for: transcript.timestamp, relativeTo: context.date))
+                }
+                if let persona {
+                    Text("·")
+                    Label(persona.name, systemImage: "sparkles")
+                        .labelStyle(.titleAndIcon)
+                        .foregroundStyle(.blue)
+                }
+                Spacer(minLength: 0)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+            if isExpanded, let original = transcript.originalText, persona != nil {
                 VStack(alignment: .leading, spacing: 4) {
-                    // Persona badge
-                    if transcript.wasProcessed,
-                       let personaId = transcript.personaId,
-                       let persona = appState.allPersonas.first(where: { $0.id == personaId })
-                    {
-                        HStack(spacing: 4) {
-                            if let emoji = persona.emoji {
-                                Text(emoji)
-                                    .font(.system(size: 9))
-                            }
-                            Text(persona.name)
-                                .font(.system(size: 9, weight: .medium))
-                        }
-                        .foregroundStyle(Color.flowstayBlue)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.flowstayBlue.opacity(0.1))
-                        .clipShape(Capsule())
+                    HStack {
+                        Text("Original")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        CopyButton(text: original)
                     }
-
-                    // Main text (processed or unprocessed)
-                    Text(transcript.text)
-                        .font(.system(size: 12))
-                        .lineLimit(isExpanded ? nil : 2)
-                        .truncationMode(.tail)
+                    Text(original)
+                        .font(.caption)
+                        .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .multilineTextAlignment(.leading)
-
-                    // Timestamp
-                    Text(RelativeDateTimeFormatter().localizedString(for: transcript.timestamp, relativeTo: Date()))
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
                 }
-
-                Spacer()
-            }
-            .contentShape(Rectangle())
-            .onTapGesture {
-                if isExpandable {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        isExpanded.toggle()
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
-            .background(isHovered && !isExpanded ? Color.gray.opacity(0.1) : Color.clear)
-            .overlay(alignment: .topTrailing) {
-                // Copy button (on hover) - always available for both collapsed and expanded states
-                if isHovered {
-                    Image(systemName: "doc.on.doc")
-                        .font(.system(size: 11))
-                        .padding(.trailing, 16)
-                        .padding(.top, 6)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            onCopy()
-                        }
-                }
-            }
-            .onHover(perform: onHover)
-
-            // Expanded view (before/after comparison)
-            if isExpanded, transcript.wasProcessed {
-                VStack(alignment: .leading, spacing: 12) {
-                    Divider()
-                        .padding(.horizontal, 16)
-
-                    // Original text
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("Original")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(.secondary)
-
-                            Spacer()
-
-                            Image(systemName: "doc.on.doc")
-                                .font(.system(size: 11))
-                                .opacity(isHoveredOriginal ? 1.0 : 0.4)
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    if let original = transcript.originalText {
-                                        copyToClipboard(original)
-                                    }
-                                }
-                        }
-
-                        if let original = transcript.originalText {
-                            Text(original)
-                                .font(.system(size: 11))
-                                .foregroundStyle(.primary)
-                                .textSelection(.enabled)
-                                .padding(8)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(isHoveredOriginal ? Color.gray.opacity(0.12) : Color.gray.opacity(0.08))
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .onHover { hovering in
-                        isHoveredOriginal = hovering
-                    }
-                }
-                .padding(.vertical, 8)
-                .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+                .padding(8)
+                .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8, style: .continuous))
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-    }
-
-    private func copyToClipboard(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 8)
+        .background(isHovered ? AnyShapeStyle(.quaternary.opacity(0.6)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 10, style: .continuous))
+        .overlay(alignment: .topTrailing) {
+            if isHovered {
+                CopyButton(text: transcript.text)
+                    .padding(6)
+                    .transition(.opacity)
+            }
+        }
+        .contentShape(.rect)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) {
+                isHovered = hovering
+            }
+        }
+        .onTapGesture {
+            guard isExpandable else { return }
+            withAnimation(.snappy(duration: 0.22)) {
+                isExpanded.toggle()
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isExpandable ? .isButton : [])
+        .accessibilityHint(isExpandable ? (isExpanded ? "Collapse" : "Expand") : "")
     }
 }
 
-// MARK: - Modern Recording Button
-
-struct ModernRecordingButton: View {
-    let isRecording: Bool
-    let action: () -> Void
+private struct CopyButton: View {
+    let text: String
+    @State private var copied = false
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: isRecording ? "stop.fill" : "mic.fill")
-                    .font(.system(size: 14, weight: .semibold))
-
-                Text(isRecording ? "Stop transcription" : "Start transcription")
-                    .font(.system(size: 14, weight: .medium))
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            copied = true
+            Task {
+                try? await Task.sleep(for: .seconds(1.2))
+                copied = false
             }
-            .modifier(ModernRecordingButtonModifier(isRecording: isRecording))
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+        } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 22, height: 22)
         }
-        .buttonStyle(.plain)
-    }
-}
-
-private struct ModernRecordingButtonModifier: ViewModifier {
-    let isRecording: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .foregroundStyle(isRecording ? Color.white : Color.primary)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity)
-            .background {
-                if isRecording {
-                    RoundedRectangle(cornerRadius: 10)
-                        .fill(Color.red.gradient)
-                } else {
-                    RoundedRectangle(cornerRadius: 10)
-                        .fill(.regularMaterial)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 10)
-                                .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
-                        }
-                }
-            }
-    }
-}
-
-struct AudioLevelIndicator: View {
-    let level: Float
-
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(Color.gray.opacity(0.2))
-
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(levelColor)
-                    .frame(width: geometry.size.width * CGFloat(level))
-                    .animation(.linear(duration: 0.05), value: level)
-            }
-        }
-    }
-
-    private var levelColor: Color {
-        if level > 0.8 {
-            .red
-        } else if level > 0.5 {
-            .orange
-        } else {
-            .green
-        }
+        .buttonStyle(.glass)
+        .controlSize(.mini)
+        .help("Copy")
+        .accessibilityLabel(copied ? "Copied" : "Copy")
     }
 }

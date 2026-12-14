@@ -1,6 +1,6 @@
 import Foundation
 
-enum TutorialKeyVisualState: Equatable {
+public enum TutorialKeyVisualState: Equatable {
     case inactive
     case target
     case pressed

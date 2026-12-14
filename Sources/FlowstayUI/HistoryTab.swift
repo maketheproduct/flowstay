@@ -1,354 +1,217 @@
+import AppKit
 import FlowstayCore
 import SwiftUI
 
-struct HistoryTab: View {
-    @ObservedObject var appState: AppState
-    @State private var records: [TranscriptionRecord] = []
-    @State private var searchText = ""
-    @State private var isLoading = true
-    @State private var showingSettings = false
-    @State private var showingClearConfirmation = false
+/// Where the History screen reads and deletes records. Defaults to the on-disk store.
+public struct HistoryDataSource: Sendable {
+    public var load: @Sendable () async -> [TranscriptionRecord]
+    public var delete: @Sendable (UUID) async -> Void
+    public var deleteAll: @Sendable () async -> Void
 
-    private var filteredRecords: [TranscriptionRecord] {
-        if searchText.isEmpty {
-            return records
-        }
-        let query = searchText.lowercased()
-        return records.filter { record in
-            record.rawText.lowercased().contains(query) ||
-                record.processedText.lowercased().contains(query) ||
-                (record.appName?.lowercased().contains(query) ?? false) ||
-                (record.personaName?.lowercased().contains(query) ?? false)
-        }
+    public init(
+        load: @escaping @Sendable () async -> [TranscriptionRecord],
+        delete: @escaping @Sendable (UUID) async -> Void,
+        deleteAll: @escaping @Sendable () async -> Void
+    ) {
+        self.load = load
+        self.delete = delete
+        self.deleteAll = deleteAll
     }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            // Header
-            headerView
-                .padding(.horizontal, 20)
-                .padding(.top, 20)
-                .padding(.bottom, 12)
-
-            // Search and controls
-            searchBar
-                .padding(.horizontal, 20)
-                .padding(.bottom, 12)
-
-            Divider()
-
-            // Content
-            if isLoading {
-                loadingView
-            } else if records.isEmpty {
-                emptyStateView
-            } else if filteredRecords.isEmpty {
-                noResultsView
-            } else {
-                recordsList
-            }
-        }
-        .task {
-            await loadRecords()
-        }
-        .sheet(isPresented: $showingSettings) {
-            historySettingsSheet
-        }
-        .alert("Clear All History", isPresented: $showingClearConfirmation) {
-            Button("Cancel", role: .cancel) {}
-            Button("Clear All", role: .destructive) {
-                Task {
-                    _ = await TranscriptionHistoryStore.shared.deleteAll()
-                    await loadRecords()
-                }
-            }
-        } message: {
-            Text("This will permanently delete all transcription history. This action cannot be undone.")
-        }
-    }
-
-    // MARK: - Header
-
-    private var headerView: some View {
-        HStack {
-            VStack(alignment: .leading) {
-                Text("History")
-                    .font(.albertSans(28, weight: .bold))
-                Text("View and search your transcription history")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-
-            // Record count
-            if !isLoading {
-                Text(records.count == 1 ? "1 transcription" : "\(records.count) transcriptions")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    // MARK: - Search Bar
-
-    private var searchBar: some View {
-        HStack(spacing: 12) {
-            // Search field
-            HStack {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField("Search transcriptions...", text: $searchText)
-                    .textFieldStyle(.plain)
-                if !searchText.isEmpty {
-                    Button {
-                        searchText = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(8)
-            .background(Color.secondary.opacity(0.1))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-
-            // Settings button
-            Button {
-                showingSettings = true
-            } label: {
-                Image(systemName: "gear")
-                    .font(.title3)
-            }
-            .buttonStyle(.plain)
-            .help("History settings")
-        }
-    }
-
-    // MARK: - Content Views
-
-    private var loadingView: some View {
-        VStack(spacing: 12) {
-            ProgressView()
-            Text("Loading history...")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var emptyStateView: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "clock.arrow.circlepath")
-                .font(.system(size: 48))
-                .foregroundStyle(.secondary)
-            Text("No transcription history")
-                .font(.headline)
-            Text("Your transcriptions will appear here after you record them.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding()
-    }
-
-    private var noResultsView: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 48))
-                .foregroundStyle(.secondary)
-            Text("No results found")
-                .font(.headline)
-            Text("Try a different search term.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding()
-    }
-
-    private var recordsList: some View {
-        ScrollView {
-            LazyVStack(spacing: 12) {
-                ForEach(filteredRecords) { record in
-                    HistoryRecordCard(record: record) {
-                        Task {
-                            await TranscriptionHistoryStore.shared.deleteIgnoringErrors(record.id)
-                            await loadRecords()
-                        }
-                    }
-                }
-            }
-            .padding(20)
-        }
-    }
-
-    // MARK: - Settings Sheet
-
-    private var historySettingsSheet: some View {
-        VStack(spacing: 0) {
-            // Header
-            HStack {
-                Text("History Settings")
-                    .font(.headline)
-                Spacer()
-                Button("Done") {
-                    showingSettings = false
-                }
-            }
-            .padding()
-
-            Divider()
-
-            Form {
-                Section("Retention") {
-                    Picker("Keep history for", selection: $appState.historyRetentionDays) {
-                        Text("Unlimited").tag(0)
-                        Text("1 day").tag(1)
-                        Text("7 days").tag(7)
-                        Text("14 days").tag(14)
-                        Text("30 days").tag(30)
-                        Text("90 days").tag(90)
-                        Text("1 year").tag(365)
-                    }
-                    .pickerStyle(.menu)
-
-                    if appState.historyRetentionDays > 0 {
-                        Text("Transcriptions older than \(appState.historyRetentionDays) days will be automatically deleted.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text("Transcriptions will be kept until you manually delete them.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Section("Manage") {
-                    Button(role: .destructive) {
-                        showingClearConfirmation = true
-                        showingSettings = false
-                    } label: {
-                        Label("Clear All History", systemImage: "trash")
-                    }
-                }
-            }
-            .formStyle(.grouped)
-        }
-        .frame(width: 400, height: 300)
-    }
-
-    // MARK: - Actions
-
-    private func loadRecords() async {
-        isLoading = true
-        records = await TranscriptionHistoryStore.shared.getAllOrEmpty()
-        isLoading = false
+    public nonisolated static var live: HistoryDataSource {
+        HistoryDataSource(
+            load: { await TranscriptionHistoryStore.shared.getAllOrEmpty() },
+            delete: { await TranscriptionHistoryStore.shared.deleteIgnoringErrors($0) },
+            deleteAll: { _ = await TranscriptionHistoryStore.shared.deleteAll() }
+        )
     }
 }
 
-// MARK: - History Record Card
+struct HistoryTab: View {
+    @Bindable var appState: AppState
+    var dataSource: HistoryDataSource = .live
 
-struct HistoryRecordCard: View {
-    let record: TranscriptionRecord
-    let onDelete: () -> Void
+    @State private var records: [TranscriptionRecord] = []
+    @State private var searchText = ""
+    @State private var isLoading = true
+    @State private var showingClearConfirmation = false
 
-    @State private var showingDeleteConfirmation = false
+    private static let retentionOptions: [(label: String, days: Int)] = [
+        ("Forever", 0), ("1 day", 1), ("1 week", 7), ("2 weeks", 14), ("30 days", 30), ("90 days", 90), ("1 year", 365),
+    ]
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // Header row
-            HStack {
-                // Timestamp and metadata
-                HStack(spacing: 8) {
-                    Text(record.formattedTimestamp)
-                        .font(.subheadline.weight(.medium))
-
-                    if let appName = record.appName {
-                        Text("•")
-                            .foregroundStyle(.secondary)
-                        Text(appName)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Text("•")
-                        .foregroundStyle(.secondary)
-                    Text(record.formattedDuration)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                // Delete button
-                Button {
-                    showingDeleteConfirmation = true
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Delete this transcription")
-            }
-
-            // Text comparison
-            HStack(alignment: .top, spacing: 12) {
-                // Original text
-                textBox(
-                    title: "Original",
-                    text: record.rawText,
-                    accentColor: .secondary
-                )
-
-                // Processed text
-                textBox(
-                    title: record.wasProcessed ? "Processed (\(record.personaName ?? "Persona"))" : "Output",
-                    text: record.processedText,
-                    accentColor: record.wasProcessed ? .blue : .secondary
-                )
-            }
-        }
-        .padding(16)
-        .background(Color.secondary.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .alert("Delete Transcription", isPresented: $showingDeleteConfirmation) {
-            Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive) {
-                onDelete()
-            }
-        } message: {
-            Text("Are you sure you want to delete this transcription? This action cannot be undone.")
+    private var filteredRecords: [TranscriptionRecord] {
+        guard !searchText.isEmpty else { return records }
+        return records.filter { record in
+            record.processedText.localizedCaseInsensitiveContains(searchText)
+                || record.rawText.localizedCaseInsensitiveContains(searchText)
+                || (record.appName?.localizedCaseInsensitiveContains(searchText) ?? false)
+                || (record.personaName?.localizedCaseInsensitiveContains(searchText) ?? false)
         }
     }
 
-    private func textBox(title: String, text: String, accentColor: Color) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(accentColor)
+    /// Records grouped by calendar day, newest first.
+    private var groupedRecords: [(day: Date, records: [TranscriptionRecord])] {
+        let calendar = Calendar.current
+        let groups = Dictionary(grouping: filteredRecords) { calendar.startOfDay(for: $0.timestamp) }
+        return groups
+            .map { (day: $0.key, records: $0.value.sorted { $0.timestamp > $1.timestamp }) }
+            .sorted { $0.day > $1.day }
+    }
 
-            Text(text)
-                .font(.callout)
-                .lineLimit(5)
+    var body: some View {
+        Group {
+            if isLoading {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if records.isEmpty {
+                ContentUnavailableView(
+                    "No Transcripts Yet",
+                    systemImage: "clock.arrow.circlepath",
+                    description: Text("Your transcripts appear here after you record them.")
+                )
+            } else if filteredRecords.isEmpty {
+                ContentUnavailableView.search(text: searchText)
+            } else {
+                List {
+                    ForEach(groupedRecords, id: \.day) { group in
+                        Section(Self.dayTitle(group.day)) {
+                            ForEach(group.records) { record in
+                                HistoryRow(record: record) {
+                                    delete(record)
+                                }
+                            }
+                        }
+                    }
+                }
+                .listStyle(.inset)
+                .alternatingRowBackgrounds(.disabled)
+            }
+        }
+        .searchable(text: $searchText, placement: .toolbar, prompt: "Search transcripts")
+        .toolbar {
+            ToolbarItem {
+                Menu {
+                    Picker("Keep transcripts for", selection: $appState.historyRetentionDays) {
+                        ForEach(Self.retentionOptions, id: \.days) { option in
+                            Text(option.label).tag(option.days)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    Divider()
+                    Button("Delete All Transcripts…", role: .destructive) {
+                        showingClearConfirmation = true
+                    }
+                    .disabled(records.isEmpty)
+                } label: {
+                    Label("History Options", systemImage: "ellipsis.circle")
+                }
+                .help("Retention and clearing")
+            }
+        }
+        .navigationSubtitle(isLoading ? "" : "\(records.count) transcripts")
+        .confirmationDialog("Delete all transcripts?", isPresented: $showingClearConfirmation) {
+            Button("Delete All", role: .destructive) {
+                Task {
+                    await dataSource.deleteAll()
+                    records = []
+                }
+            }
+        } message: {
+            Text("This permanently deletes your transcript history.")
+        }
+        .task {
+            records = await dataSource.load()
+            isLoading = false
+        }
+    }
+
+    private func delete(_ record: TranscriptionRecord) {
+        withAnimation {
+            records.removeAll { $0.id == record.id }
+        }
+        Task {
+            await dataSource.delete(record.id)
+        }
+    }
+
+    private static func dayTitle(_ day: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(day) {
+            return "Today"
+        }
+        if calendar.isDateInYesterday(day) {
+            return "Yesterday"
+        }
+        return day.formatted(.dateTime.weekday(.wide).day().month(.wide))
+    }
+}
+
+private struct HistoryRow: View {
+    let record: TranscriptionRecord
+    let onDelete: () -> Void
+
+    @State private var showsOriginal = false
+    @State private var isHovered = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(showsOriginal ? record.rawText : record.processedText)
+                .font(.body)
+                .lineLimit(showsOriginal ? nil : 4)
+                .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            // Copy button
-            Button {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(text, forType: .string)
-            } label: {
-                Label("Copy", systemImage: "doc.on.doc")
-                    .font(.caption)
+            HStack(spacing: 6) {
+                Text(record.timestamp, format: .dateTime.hour().minute())
+                if let appName = record.appName {
+                    Text("·")
+                    Text(appName)
+                }
+                Text("·")
+                Text(Duration.seconds(record.duration), format: .units(allowed: [.minutes, .seconds], width: .narrow))
+                if record.wasProcessed {
+                    Text("·")
+                    Button {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            showsOriginal.toggle()
+                        }
+                    } label: {
+                        Label(showsOriginal ? "Original" : (record.personaName ?? "Persona"), systemImage: showsOriginal ? "text.quote" : "sparkles")
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.blue)
+                    .help(showsOriginal ? "Show the rewritten text" : "Show what you originally said")
+                }
+                Spacer()
+                if isHovered {
+                    Button {
+                        copy(showsOriginal ? record.rawText : record.processedText)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Copy")
+                }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .font(.caption)
+            .foregroundStyle(.secondary)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity)
-        .background(Color.secondary.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .padding(.vertical, 4)
+        .contentShape(.rect)
+        .onHover { isHovered = $0 }
+        .contextMenu {
+            Button("Copy") { copy(record.processedText) }
+            if record.wasProcessed {
+                Button("Copy Original") { copy(record.rawText) }
+            }
+            Divider()
+            Button("Delete", role: .destructive, action: onDelete)
+        }
+    }
+
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 }
