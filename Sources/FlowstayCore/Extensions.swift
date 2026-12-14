@@ -296,8 +296,8 @@ public final class PrivacyManager: @unchecked Sendable {
 
 // MARK: - NSAlert Helper
 
+@MainActor
 public extension NSAlert {
-    @MainActor
     static func showInfo(message: String) {
         let alert = NSAlert()
         alert.messageText = "Test"
