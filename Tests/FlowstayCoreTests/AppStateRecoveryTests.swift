@@ -23,7 +23,7 @@ final class AppStateRecoveryTests: XCTestCase {
     func testCorruptUserPersonasPayloadIsRemovedDuringInitialization() {
         defaults.set(Data("not-json".utf8), forKey: "userPersonas")
 
-        appState = AppState(defaults: defaults, launchAtLoginStatusProvider: { false })
+        appState = AppState(defaults: defaults, launchAtLoginStatusProvider: { false }, recordAutomaticRepair: { _ in })
 
         XCTAssertEqual(appState.allPersonas.count, Persona.builtInPresets.count)
         XCTAssertNil(defaults.object(forKey: "userPersonas"))
@@ -32,7 +32,7 @@ final class AppStateRecoveryTests: XCTestCase {
     func testCorruptAppRulesPayloadIsRemovedDuringInitialization() {
         defaults.set("definitely-not-json", forKey: "appRules")
 
-        appState = AppState(defaults: defaults, launchAtLoginStatusProvider: { false })
+        appState = AppState(defaults: defaults, launchAtLoginStatusProvider: { false }, recordAutomaticRepair: { _ in })
 
         XCTAssertTrue(appState.appRules.isEmpty)
         XCTAssertNil(defaults.object(forKey: "appRules"))
@@ -42,7 +42,7 @@ final class AppStateRecoveryTests: XCTestCase {
         defaults.set("legacy-unknown-mode", forKey: "hotkeyPressMode")
         defaults.set(true, forKey: "hasCompletedOnboarding")
 
-        appState = AppState(defaults: defaults, launchAtLoginStatusProvider: { false })
+        appState = AppState(defaults: defaults, launchAtLoginStatusProvider: { false }, recordAutomaticRepair: { _ in })
 
         XCTAssertEqual(appState.hotkeyPressMode, .both)
         XCTAssertEqual(defaults.string(forKey: "hotkeyPressMode"), HotkeyPressMode.both.rawValue)
@@ -51,7 +51,7 @@ final class AppStateRecoveryTests: XCTestCase {
     func testMissingSelectedPersonaIsClearedOnLaunch() {
         defaults.set("persona-that-no-longer-exists", forKey: "selectedPersonaId")
 
-        appState = AppState(defaults: defaults, launchAtLoginStatusProvider: { false })
+        appState = AppState(defaults: defaults, launchAtLoginStatusProvider: { false }, recordAutomaticRepair: { _ in })
 
         XCTAssertNil(appState.selectedPersonaId)
         XCTAssertNil(defaults.object(forKey: "selectedPersonaId"))
@@ -66,7 +66,8 @@ final class AppStateRecoveryTests: XCTestCase {
 
         appState = AppState(
             defaults: defaults,
-            launchAtLoginStatusProvider: { throw TestError.statusUnavailable }
+            launchAtLoginStatusProvider: { throw TestError.statusUnavailable },
+            recordAutomaticRepair: { _ in }
         )
 
         XCTAssertTrue(appState.launchAtLogin)
