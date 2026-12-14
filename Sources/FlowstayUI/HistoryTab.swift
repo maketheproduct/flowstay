@@ -177,7 +177,10 @@ private struct HistoryRow: View {
                             showsOriginal.toggle()
                         }
                     } label: {
-                        Label(showsOriginal ? "Original" : (record.personaName ?? "Persona"), systemImage: showsOriginal ? "text.quote" : "sparkles")
+                        HStack(spacing: 3) {
+                            Image(systemName: showsOriginal ? "text.quote" : "sparkles")
+                            Text(showsOriginal ? "Original" : (record.personaName ?? "Persona"))
+                        }
                     }
                     .buttonStyle(.borderless)
                     .foregroundStyle(.blue)

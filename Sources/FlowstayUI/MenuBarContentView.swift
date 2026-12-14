@@ -374,9 +374,11 @@ struct TranscriptRow: View {
                 }
                 if let persona {
                     Text("·")
-                    Label(persona.name, systemImage: "sparkles")
-                        .labelStyle(.titleAndIcon)
-                        .foregroundStyle(.blue)
+                    HStack(spacing: 3) {
+                        Image(systemName: "sparkles")
+                        Text(persona.name)
+                    }
+                    .foregroundStyle(.blue)
                 }
                 Spacer(minLength: 0)
             }
