@@ -308,7 +308,9 @@
 
         /// Normal speaking level: peaks vary between quiet and loud across the buffer.
         static let sampleWaveform: [Float] = (0 ..< 96).map { index in
-            Float(0.04 + abs(sin(Double(index) * 0.21)) * 0.32 * abs(sin(Double(index) * 0.047)))
+            let x = Double(index)
+            let level: Double = 0.04 + abs(sin(x * 0.21)) * 0.32 * abs(sin(x * 0.047))
+            return Float(level)
         }
     }
 
