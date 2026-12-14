@@ -82,7 +82,7 @@ struct HistoryTab: View {
 
             // Record count
             if !isLoading {
-                Text("\(records.count) transcriptions")
+                Text(records.count == 1 ? "1 transcription" : "\(records.count) transcriptions")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
