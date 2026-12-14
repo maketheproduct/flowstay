@@ -45,11 +45,16 @@ enum HotkeyTutorialStep: Int, CaseIterable {
     }
 }
 
-struct TutorialKeyVisual: Identifiable {
-    let label: String
-    let state: TutorialKeyVisualState
+public struct TutorialKeyVisual: Identifiable, Equatable {
+    public let label: String
+    public let state: TutorialKeyVisualState
 
-    var id: String {
+    public init(label: String, state: TutorialKeyVisualState) {
+        self.label = label
+        self.state = state
+    }
+
+    public var id: String {
         label
     }
 }
@@ -229,7 +234,7 @@ final class OnboardingCoordinator: ObservableObject {
     }
 
     var accessibilityPrimaryActionTitle: String {
-        showAccessibilityFallbackHint ? "Show prompt again" : "Enable auto-paste"
+        showAccessibilityFallbackHint ? "Show Prompt Again" : "Turn On Auto-Paste"
     }
 
     var accessibilityRecoverySteps: [String] {

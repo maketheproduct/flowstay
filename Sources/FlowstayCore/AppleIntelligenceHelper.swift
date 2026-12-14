@@ -1,7 +1,6 @@
 import Foundation
 import FoundationModels
 
-@available(macOS 26, *)
 public enum AppleIntelligenceStatus {
     case available
     case notEnabled
@@ -10,7 +9,6 @@ public enum AppleIntelligenceStatus {
     case unavailable
 }
 
-@available(macOS 26, *)
 public struct AppleIntelligenceHelper {
     /// Check if Apple Intelligence is available on this system
     public static func isAvailable() -> Bool {

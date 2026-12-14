@@ -42,14 +42,6 @@ final class PersonasEngineTests: XCTestCase {
 
     // MARK: - PersonasError Tests
 
-    func testPersonasErrorRequiresMacOS26() {
-        let error = PersonasError.requiresMacOS26
-
-        XCTAssertNotNil(error.errorDescription)
-        XCTAssertTrue(error.errorDescription?.contains("macOS 26") ?? false)
-        XCTAssertNotNil(error.recoverySuggestion)
-    }
-
     func testPersonasErrorAppleIntelligenceUnavailable() {
         let error = PersonasError.appleIntelligenceUnavailable
 

@@ -19,6 +19,11 @@ final class OverlayWindowController: NSObject {
         static let notchPadding: CGFloat = 10
         static let nonNotchSyntheticGapWidth: CGFloat = 64
         static let horizontalInset: CGFloat = 8
+        /// Without a notch the glass capsule floats below the menu bar inside a fixed-size, padded window,
+        /// so SwiftUI can morph it and draw its shadow without the window resizing.
+        static let floatingWindowSize = CGSize(width: 140, height: 56)
+        static let floatingGapBelowMenuBar: CGFloat = 0
+        static let floatingRevealOffset: CGFloat = 8
         static let outcomeVisibleDuration: TimeInterval = 0.9
         static let revealDuration: TimeInterval = 0.14
         static let relocateDuration: TimeInterval = 0.18
@@ -468,10 +473,10 @@ final class OverlayWindowController: NSObject {
                     self.window.animator().alphaValue = 1
                 }
             } else if !hasNotchRegion {
-                // Non-notch screen: slide down from above the screen edge.
+                // Non-notch screen: drop the glass capsule in from just above its resting place.
                 let aboveFrame = NSRect(
                     x: placement.frame.origin.x,
-                    y: placement.frame.origin.y + placement.frame.height,
+                    y: placement.frame.origin.y + Constants.floatingRevealOffset,
                     width: placement.frame.width,
                     height: placement.frame.height
                 )
@@ -649,10 +654,10 @@ final class OverlayWindowController: NSObject {
             )
             animationLabel = "retract-into-notch"
         } else {
-            // On non-notch screens, slide the synthetic bar upward out of the screen.
+            // On non-notch screens, lift the glass capsule slightly while it fades.
             targetFrame = NSRect(
                 x: frame.origin.x,
-                y: frame.origin.y + frame.height,
+                y: frame.origin.y + Constants.floatingRevealOffset,
                 width: frame.width,
                 height: frame.height
             )
@@ -718,6 +723,8 @@ final class OverlayWindowController: NSObject {
             hasNotch = true
             centerGap = notchGeometry.centerGapWidth
             originX = notchGeometry.notchMinX - Constants.notchPadding - leftWidth
+        } else {
+            return floatingPlacement(for: screen, scale: screenScale)
         }
 
         let containerWidths = OverlayContainerWidthPolicy.resolve(
@@ -761,6 +768,23 @@ final class OverlayWindowController: NSObject {
             bottomCornerRadius: Constants.bottomCornerRadius
         )
 
+        return Placement(frame: frame, metrics: metrics)
+    }
+
+    private func floatingPlacement(for screen: NSScreen, scale: CGFloat) -> Placement {
+        let size = Constants.floatingWindowSize
+        let originX = ((screen.frame.midX - size.width / 2) * scale).rounded() / scale
+        let topY = screen.visibleFrame.maxY - Constants.floatingGapBelowMenuBar
+        let frame = NSRect(x: originX, y: topY - size.height, width: size.width, height: size.height)
+        let metrics = OverlayNotchSafeMetrics(
+            hasNotch: false,
+            centerGapWidth: 0,
+            leftSegmentWidth: size.width,
+            rightSegmentWidth: 0,
+            height: size.height,
+            iconSize: Constants.iconSize,
+            bottomCornerRadius: 0
+        )
         return Placement(frame: frame, metrics: metrics)
     }
 

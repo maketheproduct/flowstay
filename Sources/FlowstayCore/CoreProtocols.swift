@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import Observation
 import os
 import ServiceManagement
 import Speech
@@ -311,55 +312,56 @@ private final class AutomaticRepairRecorder {
     }
 }
 
-public class AppState: ObservableObject, @unchecked Sendable {
+@Observable
+public class AppState: @unchecked Sendable {
     private let logger = Logger(subsystem: "com.flowstay.core", category: "AppState")
     private let defaults: UserDefaults
     private let automaticRepairRecorder: AutomaticRepairRecorder
 
-    @Published public var status: AppStatus = .idle
-    @Published public var isRecording = false
-    @Published public var isProcessing = false
-    @Published public var currentTranscript = ""
-    @Published public var recentTranscripts: [TranscriptItem] = []
-    @Published public var errorMessage: String?
-    @Published public var hasCompletedOnboarding: Bool {
+    public var status: AppStatus = .idle
+    public var isRecording = false
+    public var isProcessing = false
+    public var currentTranscript = ""
+    public var recentTranscripts: [TranscriptItem] = []
+    public var errorMessage: String?
+    public var hasCompletedOnboarding: Bool {
         didSet {
             defaults.set(hasCompletedOnboarding, forKey: "hasCompletedOnboarding")
         }
     }
 
-    @Published public var autoPasteEnabled: Bool {
+    public var autoPasteEnabled: Bool {
         didSet {
             defaults.set(autoPasteEnabled, forKey: "autoPasteEnabled")
         }
     }
 
-    @Published public var silenceTimeoutSeconds: Double {
+    public var silenceTimeoutSeconds: Double {
         didSet {
             defaults.set(silenceTimeoutSeconds, forKey: "silenceTimeoutSeconds")
         }
     }
 
     /// History retention in days. 0 = unlimited.
-    @Published public var historyRetentionDays: Int {
+    public var historyRetentionDays: Int {
         didSet {
             defaults.set(historyRetentionDays, forKey: "historyRetentionDays")
         }
     }
 
-    @Published public var launchAtLogin: Bool {
+    public var launchAtLogin: Bool {
         didSet {
             setLaunchAtLogin(enabled: launchAtLogin)
         }
     }
 
-    @Published public var personasEnabled: Bool {
+    public var personasEnabled: Bool {
         didSet {
             defaults.set(personasEnabled, forKey: "personasEnabled")
         }
     }
 
-    @Published public var selectedPersonaId: String? {
+    public var selectedPersonaId: String? {
         didSet {
             if let id = selectedPersonaId {
                 defaults.set(id, forKey: "selectedPersonaId")
@@ -369,7 +371,7 @@ public class AppState: ObservableObject, @unchecked Sendable {
         }
     }
 
-    @Published public var allPersonas: [Persona] {
+    public var allPersonas: [Persona] {
         didSet {
             // Save only user personas to UserDefaults
             let userPersonas = allPersonas.filter { !$0.isBuiltIn }
@@ -382,13 +384,13 @@ public class AppState: ObservableObject, @unchecked Sendable {
         }
     }
 
-    @Published public var useSmartAppDetection: Bool {
+    public var useSmartAppDetection: Bool {
         didSet {
             defaults.set(useSmartAppDetection, forKey: "useSmartAppDetection")
         }
     }
 
-    @Published public var appRules: [AppRule] {
+    public var appRules: [AppRule] {
         didSet {
             do {
                 let encoded = try JSONEncoder().encode(appRules)
@@ -399,43 +401,43 @@ public class AppState: ObservableObject, @unchecked Sendable {
         }
     }
 
-    @Published public var showPersonaDiscardConfirmation: Bool {
+    public var showPersonaDiscardConfirmation: Bool {
         didSet {
             defaults.set(showPersonaDiscardConfirmation, forKey: "showPersonaDiscardConfirmation")
         }
     }
 
-    @Published public var showPersonaDeleteConfirmation: Bool {
+    public var showPersonaDeleteConfirmation: Bool {
         didSet {
             defaults.set(showPersonaDeleteConfirmation, forKey: "showPersonaDeleteConfirmation")
         }
     }
 
-    @Published public var showAppRuleDeleteConfirmation: Bool {
+    public var showAppRuleDeleteConfirmation: Bool {
         didSet {
             defaults.set(showAppRuleDeleteConfirmation, forKey: "showAppRuleDeleteConfirmation")
         }
     }
 
-    @Published public var soundFeedbackEnabled: Bool {
+    public var soundFeedbackEnabled: Bool {
         didSet {
             defaults.set(soundFeedbackEnabled, forKey: "soundFeedbackEnabled")
         }
     }
 
-    @Published public var showOverlay: Bool {
+    public var showOverlay: Bool {
         didSet {
             defaults.set(showOverlay, forKey: "showOverlay")
         }
     }
 
-    @Published public var hotkeyPressMode: HotkeyPressMode {
+    public var hotkeyPressMode: HotkeyPressMode {
         didSet {
             defaults.set(hotkeyPressMode.rawValue, forKey: "hotkeyPressMode")
         }
     }
 
-    @Published public var holdToTalkInputSource: HoldToTalkInputSource {
+    public var holdToTalkInputSource: HoldToTalkInputSource {
         didSet {
             defaults.set(holdToTalkInputSource.rawValue, forKey: "holdToTalkInputSource")
         }
@@ -443,7 +445,7 @@ public class AppState: ObservableObject, @unchecked Sendable {
 
     // MARK: - AI Provider Settings
 
-    @Published public var selectedAIProviderId: String? {
+    public var selectedAIProviderId: String? {
         didSet {
             if let id = selectedAIProviderId {
                 defaults.set(id, forKey: "selectedAIProviderId")
@@ -453,7 +455,7 @@ public class AppState: ObservableObject, @unchecked Sendable {
         }
     }
 
-    @Published public var selectedOpenRouterModelId: String? {
+    public var selectedOpenRouterModelId: String? {
         didSet {
             if let id = selectedOpenRouterModelId {
                 defaults.set(id, forKey: "selectedOpenRouterModelId")
@@ -463,7 +465,7 @@ public class AppState: ObservableObject, @unchecked Sendable {
         }
     }
 
-    @Published public var selectedClaudeCodeModelId: String? {
+    public var selectedClaudeCodeModelId: String? {
         didSet {
             if let id = selectedClaudeCodeModelId {
                 defaults.set(id, forKey: "selectedClaudeCodeModelId")
@@ -473,7 +475,7 @@ public class AppState: ObservableObject, @unchecked Sendable {
         }
     }
 
-    @Published public var claudeCodeProcessingMode: String {
+    public var claudeCodeProcessingMode: String {
         didSet {
             defaults.set(claudeCodeProcessingMode, forKey: "claudeCodeProcessingMode")
         }

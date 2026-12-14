@@ -60,6 +60,17 @@ public struct OverlayBubbleView: View {
     }
 
     public var body: some View {
+        if metrics.hasNotch {
+            notchBody
+        } else {
+            FloatingGlassOverlay(presentation: presentation, reduceMotion: reduceMotion)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(accessibilityLabel)
+        }
+    }
+
+    /// On notched displays the overlay grows out of the notch, so it stays black to match the hardware.
+    private var notchBody: some View {
         ZStack(alignment: .leading) {
             content
                 .frame(width: contentWidth, height: metrics.height, alignment: .leading)
@@ -97,7 +108,8 @@ public struct OverlayBubbleView: View {
             OverlayStateIcon(
                 displayState: presentation.displayState,
                 iconSize: metrics.iconSize,
-                reduceMotion: reduceMotion
+                reduceMotion: reduceMotion,
+                color: .white
             )
             .frame(width: metrics.leftSegmentWidth, height: metrics.height)
 
@@ -138,7 +150,8 @@ public struct OverlayBubbleView: View {
                 collapseProgress: rightOutroProgress,
                 outroOpacity: rightOutroOpacity,
                 barContainerHeight: max(14, min(24, metrics.height - 6)),
-                barContainerWidth: max(14, min(20, metrics.rightSegmentWidth - 10))
+                barContainerWidth: max(14, min(20, metrics.rightSegmentWidth - 10)),
+                color: .white
             )
         }
     }
@@ -198,164 +211,100 @@ public struct OverlayBubbleView: View {
     }
 }
 
+/// On displays without a notch the overlay floats below the menu bar as a Liquid Glass capsule.
+/// It holds the state icon and, while recording, the live waveform; otherwise it shrinks to a circle.
+private struct FloatingGlassOverlay: View {
+    @ObservedObject var presentation: OverlayPresentationModel
+    let reduceMotion: Bool
+
+    static let height: CGFloat = 32
+
+    private var showsWaveform: Bool {
+        presentation.layoutMode == .splitAroundNotch && presentation.rightSegmentMode == .liveWave
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            OverlayStateIcon(
+                displayState: presentation.displayState,
+                iconSize: 13,
+                reduceMotion: reduceMotion,
+                color: iconColor
+            )
+            .frame(width: 22, height: 22)
+
+            if showsWaveform {
+                MiniWaveformIcon(
+                    level: presentation.audioLevel,
+                    waveformSamples: presentation.waveformSamples,
+                    isActive: presentation.isRecording || presentation.displayState == .recording,
+                    reduceMotion: reduceMotion,
+                    collapseProgress: 0,
+                    outroOpacity: 1,
+                    barContainerHeight: 16,
+                    barContainerWidth: 22,
+                    color: .primary
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.4, anchor: .leading)))
+            }
+        }
+        .padding(.horizontal, showsWaveform ? 9 : 5)
+        .frame(height: Self.height)
+        .glassEffect(glass, in: .capsule)
+        .animation(stateAnimation, value: showsWaveform)
+        .animation(stateAnimation, value: presentation.displayState)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var iconColor: Color {
+        switch presentation.displayState {
+        case .recording: .flowstayBlue
+        case .success: .green
+        case .error: .red
+        case .warming, .processing: .primary
+        }
+    }
+
+    private var glass: Glass {
+        switch presentation.displayState {
+        case .success: .regular.tint(.green.opacity(0.18))
+        case .error: .regular.tint(.red.opacity(0.18))
+        default: .regular
+        }
+    }
+
+    private var stateAnimation: Animation {
+        reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.34, dampingFraction: 0.78)
+    }
+}
+
+/// The state glyph, using SF Symbol effects so transitions and animations follow the system
+/// (including Reduce Motion) instead of hand-rolled timing.
 private struct OverlayStateIcon: View {
     let displayState: OverlayDisplayState
     let iconSize: CGFloat
     let reduceMotion: Bool
-
-    @State private var currentState: OverlayDisplayState
-    @State private var outgoingState: OverlayDisplayState?
-    @State private var morphProgress: CGFloat = 1
-    @State private var morphToken = 0
-
-    init(displayState: OverlayDisplayState, iconSize: CGFloat, reduceMotion: Bool) {
-        self.displayState = displayState
-        self.iconSize = iconSize
-        self.reduceMotion = reduceMotion
-        _currentState = State(initialValue: displayState)
-    }
+    let color: Color
 
     var body: some View {
-        ZStack {
-            if let outgoingState {
-                OverlayStateGlyph(
-                    state: outgoingState,
-                    iconSize: iconSize,
-                    reduceMotion: reduceMotion
-                )
-                .scaleEffect(1 + (0.06 * morphProgress))
-                .opacity(max(0, 1 - morphProgress))
-                .blur(radius: reduceMotion ? 0 : (0.6 * morphProgress))
-            }
-
-            OverlayStateGlyph(
-                state: currentState,
-                iconSize: iconSize,
-                reduceMotion: reduceMotion
-            )
-            .scaleEffect(incomingScale)
-            .opacity(0.2 + (0.8 * morphProgress))
-            .blur(radius: reduceMotion ? 0 : (0.35 * (1 - morphProgress)))
-        }
-        .frame(width: iconSize + 8, height: iconSize + 8, alignment: .center)
-        .onChange(of: displayState) { _, newValue in
-            startMorph(to: newValue)
-        }
-    }
-
-    private var incomingScale: CGFloat {
-        let base = 0.9 + (0.1 * morphProgress)
-        guard !reduceMotion else { return base }
-
-        let overshoot = max(0, sin(Double(max(0, morphProgress - 0.7)) * .pi * 3.6)) * 0.025
-        return base + CGFloat(overshoot)
-    }
-
-    private func startMorph(to newState: OverlayDisplayState) {
-        guard newState != currentState else { return }
-
-        morphToken += 1
-        let token = morphToken
-
-        outgoingState = currentState
-        currentState = newState
-        morphProgress = 0
-
-        if reduceMotion {
-            withAnimation(.easeOut(duration: 0.13)) {
-                morphProgress = 1
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.13) {
-                guard token == morphToken else { return }
-                outgoingState = nil
-            }
-            return
-        }
-
-        withAnimation(.easeOut(duration: 0.07)) {
-            morphProgress = 0.84
-        }
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.07) {
-            guard token == morphToken else { return }
-            withAnimation(.interpolatingSpring(stiffness: 520, damping: 27)) {
-                morphProgress = 1
-            }
-        }
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            guard token == morphToken else { return }
-            outgoingState = nil
-        }
-    }
-}
-
-private struct OverlayStateGlyph: View {
-    let state: OverlayDisplayState
-    let iconSize: CGFloat
-    let reduceMotion: Bool
-
-    var body: some View {
-        Group {
-            switch state {
-            case .recording:
-                Image(systemName: "mic.fill")
-                    .font(.system(size: iconSize, weight: .semibold))
-
-            case .warming, .processing:
-                ProcessingSpinnerIcon(iconSize: iconSize, reduceMotion: reduceMotion)
-
-            case .success:
-                SuccessCheckIcon(iconSize: iconSize, reduceMotion: reduceMotion)
-
-            case .error:
-                Image(systemName: "xmark")
-                    .font(.system(size: iconSize, weight: .bold))
-            }
-        }
-        .foregroundStyle(.white)
-    }
-}
-
-private struct ProcessingSpinnerIcon: View {
-    let iconSize: CGFloat
-    let reduceMotion: Bool
-
-    @State private var rotating = false
-
-    var body: some View {
-        Image(systemName: "arrow.triangle.2.circlepath")
+        Image(systemName: symbolName)
             .font(.system(size: iconSize, weight: .semibold))
-            .rotationEffect(.degrees(rotating ? 360 : 0))
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.linear(duration: 0.82).repeatForever(autoreverses: false)) {
-                    rotating = true
-                }
-            }
+            .foregroundStyle(color)
+            .contentTransition(.symbolEffect(.replace.magic(fallback: .downUp.byLayer)))
+            .symbolEffect(.variableColor.iterative.dimInactiveLayers, isActive: displayState == .processing)
+            .symbolEffect(.pulse, isActive: displayState == .warming)
+            .symbolEffect(.bounce, value: displayState == .success || displayState == .error)
+            .frame(width: iconSize + 8, height: iconSize + 8)
     }
-}
 
-private struct SuccessCheckIcon: View {
-    let iconSize: CGFloat
-    let reduceMotion: Bool
-
-    @State private var settled = false
-
-    var body: some View {
-        Image(systemName: "checkmark")
-            .font(.system(size: iconSize, weight: .bold))
-            .scaleEffect(settled ? 1.0 : 0.56)
-            .opacity(settled ? 1.0 : 0.5)
-            .onAppear {
-                guard !reduceMotion else {
-                    settled = true
-                    return
-                }
-                withAnimation(.interpolatingSpring(stiffness: 420, damping: 18)) {
-                    settled = true
-                }
-            }
+    private var symbolName: String {
+        switch displayState {
+        case .recording: "mic.fill"
+        case .warming: "mic"
+        case .processing: "waveform"
+        case .success: "checkmark"
+        case .error: "xmark"
+        }
     }
 }
 
@@ -392,6 +341,7 @@ private struct MiniWaveformIcon: View {
     let outroOpacity: CGFloat
     let barContainerHeight: CGFloat
     let barContainerWidth: CGFloat
+    let color: Color
 
     var body: some View {
         waveformBars()
@@ -426,7 +376,7 @@ private struct MiniWaveformIcon: View {
                 let inwardOffset = direction * travel * (collapse + bounce * collapse)
 
                 Capsule(style: .continuous)
-                    .fill(Color.white.opacity(0.72 + (0.22 * combined)))
+                    .fill(color.opacity(0.72 + (0.22 * combined)))
                     .frame(width: 2.1, height: height)
                     .offset(x: inwardOffset)
                     .scaleEffect(

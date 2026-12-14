@@ -28,7 +28,5 @@ public extension Color {
     }
 
     /// Flowstay brand color for CTAs and highlights
-    static var flowstayBlue: Color {
-        Color(hex: "0079D6")
-    }
+    static let flowstayBlue = Color(hex: "0079D6")
 }

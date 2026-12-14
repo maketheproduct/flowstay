@@ -296,21 +296,8 @@ class AppInitializationService: ObservableObject {
     }
 
     private func showOnboardingWindow() async {
-        // Use main actor to ensure UI updates happen on main thread
         await MainActor.run {
             callbacks.onboarding?()
-
-            // Direct approach: try to open window using NSApplication
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                NSApplication.shared.activate(ignoringOtherApps: true)
-                // Force show a test window to verify window creation works
-                if let window = NSApplication.shared.windows.first {
-                    window.makeKeyAndOrderFront(nil)
-                }
-            }
         }
-
-        // Also post notification as backup
-        NotificationCenter.default.post(name: Notification.Name("ShowOnboardingWindow"), object: nil)
     }
 }
