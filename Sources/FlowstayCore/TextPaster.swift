@@ -5,6 +5,7 @@ import os
 /// Utility to paste text into the currently focused application
 public class TextPaster {
     private static let logger = Logger(subsystem: "com.flowstay.core", category: "TextPaster")
+    @MainActor private static var pendingRestore: (task: Task<Void, Never>, snapshot: PasteboardSnapshot, insertedChangeCount: Int)?
 
     /// Paste text to the currently focused application
     /// This is an async method to avoid blocking the main thread during paste operations
@@ -23,9 +24,20 @@ public class TextPaster {
             return
         }
 
-        // Save current clipboard content
+        // Save current clipboard content, preserving the pre-paste snapshot across rapid back-to-back pastes
         let pasteboard = NSPasteboard.general
-        let originalClipboard = PasteboardSnapshot.capture(from: pasteboard)
+        let originalClipboard: PasteboardSnapshot
+        if let pending = pendingRestore {
+            pending.task.cancel()
+            pendingRestore = nil
+            if pasteboard.changeCount == pending.insertedChangeCount {
+                originalClipboard = pending.snapshot
+            } else {
+                originalClipboard = PasteboardSnapshot.capture(from: pasteboard)
+            }
+        } else {
+            originalClipboard = PasteboardSnapshot.capture(from: pasteboard)
+        }
 
         // Put our text on the clipboard
         pasteboard.clearContents()
@@ -40,10 +52,6 @@ public class TextPaster {
 
         let insertedChangeCount = pasteboard.changeCount
 
-        // Verify clipboard content
-        let clipboardSet = pasteboard.string(forType: .string) == text
-        logger.debug("[TextPaster] Clipboard verification: \(clipboardSet ? "SUCCESS" : "FAILED")")
-
         // Small delay to ensure clipboard is registered by the system before pasting
         // Using async sleep instead of Thread.sleep to avoid blocking main thread
         try? await Task.sleep(nanoseconds: 50_000_000) // 50ms
@@ -57,20 +65,21 @@ public class TextPaster {
         }
         logger.debug("[TextPaster] Paste simulation: \(pasteSuccess ? "SUCCESS" : "FAILED")")
 
-        // Restore original clipboard after sufficient delay for paste to complete
-        // We await this task to ensure clipboard is restored before method returns
-        await Task {
-            try? await Task.sleep(nanoseconds: 500_000_000) // 500ms - increased to ensure paste completes
-            await MainActor.run {
-                guard pasteboard.changeCount == insertedChangeCount else {
-                    logger.debug("[TextPaster] Clipboard changed after paste; skipping restore")
-                    return
-                }
-
-                originalClipboard.restore(to: pasteboard)
-                logger.debug("[TextPaster] Clipboard restored")
+        // Restore original clipboard asynchronously after the target app processes Cmd+V,
+        // so completion sound and overlay feedback are not delayed by 500ms.
+        let restoreTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard !Task.isCancelled else { return }
+            pendingRestore = nil
+            guard pasteboard.changeCount == insertedChangeCount else {
+                logger.debug("[TextPaster] Clipboard changed after paste; skipping restore")
+                return
             }
-        }.value
+
+            originalClipboard.restore(to: pasteboard)
+            logger.debug("[TextPaster] Clipboard restored")
+        }
+        pendingRestore = (restoreTask, originalClipboard, insertedChangeCount)
     }
 
     /// Synchronous paste key simulation - runs on background thread

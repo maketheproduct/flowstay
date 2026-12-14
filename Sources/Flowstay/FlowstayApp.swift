@@ -344,7 +344,7 @@ class FlowstayAppDelegate: NSObject, NSApplicationDelegate, MenuBarPopoverContro
         // Clear snapshot once this transcription is fully processed.
         recordingTargetApp = nil
 
-        await persistTranscription(
+        persistTranscription(
             finalTranscription: finalTranscription,
             processedText: personaOutcome.processedText,
             usedPersonaId: personaOutcome.usedPersonaId,
@@ -476,7 +476,7 @@ class FlowstayAppDelegate: NSObject, NSApplicationDelegate, MenuBarPopoverContro
         duration: TimeInterval,
         appState: AppState,
         detectedApp: DetectedApp?
-    ) async {
+    ) {
         appState.recentTranscripts.insert(
             TranscriptItem(
                 text: processedText,
@@ -497,7 +497,9 @@ class FlowstayAppDelegate: NSObject, NSApplicationDelegate, MenuBarPopoverContro
             appBundleId: detectedApp?.bundleId,
             appName: detectedApp?.name
         )
-        await TranscriptionHistoryStore.shared.addIgnoringErrors(record)
+        Task {
+            await TranscriptionHistoryStore.shared.addIgnoringErrors(record)
+        }
     }
 
     @MainActor
