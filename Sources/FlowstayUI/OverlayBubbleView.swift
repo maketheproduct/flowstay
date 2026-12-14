@@ -374,16 +374,17 @@ private struct MiniWaveformIcon: View {
                 let direction = centered < 0 ? 1.0 : (centered > 0 ? -1.0 : 0.0)
                 let travel = (abs(centered) + 0.5) * 2.3
                 let inwardOffset = direction * travel * (collapse + bounce * collapse)
+                let fill: Color = color.opacity(0.72 + (0.22 * combined))
+                let scaleX = CGFloat(max(0.58, 1 - (collapse * 0.5)))
+                let scaleY = CGFloat(max(0.62, 1 - (collapse * 0.32)))
+                let alpha: Double = max(0, 1 - (collapse * 0.88))
 
                 Capsule(style: .continuous)
-                    .fill(color.opacity(0.72 + (0.22 * combined)))
-                    .frame(width: 2.1, height: height)
-                    .offset(x: inwardOffset)
-                    .scaleEffect(
-                        x: max(0.58, 1 - (collapse * 0.5)),
-                        y: max(0.62, 1 - (collapse * 0.32))
-                    )
-                    .opacity(max(0, 1 - (collapse * 0.88)))
+                    .fill(fill)
+                    .frame(width: 2.1, height: CGFloat(height))
+                    .offset(x: CGFloat(inwardOffset))
+                    .scaleEffect(x: scaleX, y: scaleY)
+                    .opacity(alpha)
             }
         }
         .frame(width: barContainerWidth, height: barContainerHeight, alignment: .center)
