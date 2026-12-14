@@ -369,8 +369,8 @@ struct TranscriptRow: View {
                 .textSelection(.enabled)
 
             HStack(spacing: 6) {
-                TimelineView(.everyMinute) { context in
-                    Text(Self.relativeFormatter.localizedString(for: transcript.timestamp, relativeTo: context.date))
+                TimelineView(.everyMinute) { _ in
+                    Text(Self.relativeFormatter.localizedString(for: transcript.timestamp, relativeTo: .now))
                 }
                 if let persona {
                     Text("·")
