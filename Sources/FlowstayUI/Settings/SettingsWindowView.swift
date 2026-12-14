@@ -39,6 +39,7 @@ public struct SettingsWindowView: View {
                         }
                     }
                     .badge(badge(for: section))
+                    .tag(section)
                 }
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
