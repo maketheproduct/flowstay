@@ -131,6 +131,11 @@ class FlowstayAppDelegate: NSObject, NSApplicationDelegate, MenuBarPopoverContro
 
     @MainActor
     private func handleApplicationDidFinishLaunching() {
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+        if let running = others.first(where: { $0 != .current }) {
+            running.activate()
+            exit(0)
+        }
         logger.info("[AppDelegate] applicationDidFinishLaunching - initializing app")
         logStartupMetric("app launch", at: launchTimestamp)
         activateRecordingStartupRecoveryIfNeeded()
