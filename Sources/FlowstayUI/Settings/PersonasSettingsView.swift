@@ -131,6 +131,11 @@ struct PersonasSettingsView: View {
             }
         } header: {
             Text("AI Provider")
+        } footer: {
+            if providerId == AIProviderIdentifier.claudeCode.rawValue, status.claudeCodeStatus.isAvailable {
+                Text(claudeCodeModeDescription)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -179,9 +184,6 @@ struct PersonasSettingsView: View {
                 Text("Rewrite only").tag(ClaudeCodeProcessingMode.rewriteOnly.rawValue)
                 Text("Assistant (experimental)").tag(ClaudeCodeProcessingMode.assistant.rawValue)
             }
-            Text(claudeCodeModeDescription)
-                .font(.caption)
-                .foregroundStyle(.secondary)
         case let .notConfigured(reason):
             HStack {
                 SettingsNotice(kind: .info, text: "\(reason). Install Claude Code, then run `claude login` in Terminal.")
@@ -272,9 +274,9 @@ struct PersonasSettingsView: View {
                 .labelsHidden()
                 .disabled(!providerStatus.isAvailable)
             }
+        } footer: {
             if !providerStatus.isAvailable {
                 Text("Set up the AI provider above to use personas.")
-                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }

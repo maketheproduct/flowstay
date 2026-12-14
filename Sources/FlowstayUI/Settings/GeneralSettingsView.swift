@@ -15,8 +15,14 @@ struct GeneralSettingsView: View {
         Form {
             if status.recoveryNeeded {
                 Section {
-                    SettingsNotice(kind: .warning, text: "Flowstay had trouble starting last time, so some features are limited until you review the suggested fixes.")
-                    Button("Fix Startup Issues…", action: actions.openRecovery)
+                    HStack {
+                        SettingsNotice(
+                            kind: .warning,
+                            text: "Flowstay had trouble starting last time, so some features are limited until you review the suggested fixes."
+                        )
+                        Spacer()
+                        Button("Fix Startup Issues…", action: actions.openRecovery)
+                    }
                 }
             }
 
