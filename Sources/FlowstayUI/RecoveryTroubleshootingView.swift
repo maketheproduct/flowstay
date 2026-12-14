@@ -477,9 +477,11 @@ public struct RecoveryTroubleshootingView: View {
                                 Button("Run") { viewModel.apply(action.action) }
                             } label: {
                                 Text(action.title)
-                                Text(action.action.requiresRestart
-                                    ? "\(action.detail) Only use this if you want the next launch to start fresh."
-                                    : action.detail)
+                                Text(
+                                    action.action.requiresRestart
+                                        ? "\(action.detail) Only use this if you want the next launch to start fresh."
+                                        : action.detail
+                                )
                             }
                         }
                     }
