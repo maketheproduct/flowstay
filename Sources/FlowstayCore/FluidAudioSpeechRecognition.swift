@@ -738,7 +738,7 @@ public final class FluidAudioSpeechRecognition: NSObject, ObservableObject {
         backendKind: AudioCaptureBackendKind,
         fallbackUsed: Bool
     ) async throws -> Bool {
-        let snapshot = try preferredBackend.currentDefaultInputSnapshot()
+        let snapshot = try await Task.detached { try preferredBackend.currentDefaultInputSnapshot() }.value
         logger.info(
             "[FluidAudioSpeechRecognition] Opening \(backendKind.rawValue, privacy: .public) input device \(snapshot.deviceID, privacy: .public) \(snapshot.name ?? "unknown", privacy: .public)"
         )
@@ -749,17 +749,33 @@ public final class FluidAudioSpeechRecognition: NSObject, ObservableObject {
         await chunkedRecordingManager.startRecording()
         let sampleSink = startSampleConsumer()
         do {
-            try await preferredBackend.start(
-                snapshot: snapshot,
-                onHALCallback: firstSamplesObservation.markHALCallback,
-                onSamples: { samples in
-                    guard !samples.isEmpty else { return }
-                    firstSamplesObservation.markReceived()
-                    sampleSink.yield(samples)
+            let startTask = Task {
+                try await preferredBackend.start(
+                    snapshot: snapshot,
+                    onHALCallback: firstSamplesObservation.markHALCallback,
+                    onSamples: { samples in
+                        guard !samples.isEmpty else { return }
+                        firstSamplesObservation.markReceived()
+                        sampleSink.yield(samples)
+                    }
+                )
+            }
+            let startFinished = OSAllocatedUnfairLock(initialState: false)
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                let finish: @Sendable (Result<Void, Error>) -> Void = { result in
+                    if startFinished.withLock({ finished in
+                        defer { finished = true }
+                        return !finished
+                    }) { continuation.resume(with: result) }
                 }
-            )
+                Task { await finish(startTask.result) }
+                Task {
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    finish(.failure(FluidAudioInternalError.startupTimedOut))
+                }
+            }
         } catch {
-            await preferredBackend.stop()
+            Task { await preferredBackend.stop() }
             await drainSampleConsumer()
             await chunkedRecordingManager.reset()
             latestAudioStartupMetrics = makeAudioStartupMetrics(
@@ -867,6 +883,7 @@ public final class FluidAudioSpeechRecognition: NSObject, ObservableObject {
     }
 
     private func shouldFallbackFromHALStartup(_ error: Error) -> Bool {
+        guard !(error is FluidAudioInternalError) else { return false }
         let nsError = error as NSError
         return nsError.domain != NSOSStatusErrorDomain || nsError.code == 0
     }

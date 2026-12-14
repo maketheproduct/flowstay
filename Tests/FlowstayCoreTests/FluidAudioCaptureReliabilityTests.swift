@@ -59,6 +59,21 @@ final class FluidAudioCaptureReliabilityTests: XCTestCase {
         recognizer.shutdown()
     }
 
+    @MainActor
+    func testRecordingStartFailsWhenInputNeverStarts() async {
+        let recognizer = FluidAudioSpeechRecognition(
+            appState: nil,
+            halCaptureBackend: FakeAudioInputCaptureBackend(behavior: .startNeverReturns),
+            avAudioEngineFallbackBackend: FakeAudioInputCaptureBackend(behavior: .startNeverReturns)
+        )
+
+        do {
+            try await recognizer.startRecording()
+            XCTFail("Expected recording start to fail")
+        } catch {}
+        recognizer.shutdown()
+    }
+
     func testSixteenChannelSignalOnNonZeroChannelSurvivesToMono16k() throws {
         let input = try makeDeinterleavedFloatBuffer(
             sampleRate: 44100,
@@ -187,6 +202,7 @@ final class FakeAudioInputCaptureBackend: AudioInputCaptureBackend, @unchecked S
         case firstAttemptTimesOutSecondSucceeds
         case deviceChangesDuringStartup
         case neverProducesSamples
+        case startNeverReturns
     }
 
     private let behavior: Behavior
@@ -242,6 +258,8 @@ final class FakeAudioInputCaptureBackend: AudioInputCaptureBackend, @unchecked S
             lock.withLock { callbacks += 1 }
         case .neverProducesSamples:
             onHALCallback()
+        case .startNeverReturns:
+            await withCheckedContinuation { (_: CheckedContinuation<Void, Never>) in }
         }
         _ = snapshot
     }
