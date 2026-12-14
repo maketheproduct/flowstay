@@ -9,7 +9,7 @@ private struct TranscriptionTimeoutError: Error {}
 /// SAFETY: Access is serialized by the enclosing ChunkedRecordingManager actor — only
 /// one detached task touches the manager at a time.
 private final class UnsafeAsrManagerBox: @unchecked Sendable {
-    nonisolated(unsafe) let manager: AsrManager
+    let manager: AsrManager
     nonisolated init(_ manager: AsrManager) {
         self.manager = manager
     }
