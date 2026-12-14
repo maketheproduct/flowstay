@@ -706,6 +706,9 @@ public class AppState: ObservableObject, @unchecked Sendable {
 
     public func deletePersona(id: String) {
         allPersonas.removeAll { $0.id == id && !$0.isBuiltIn }
+        if selectedPersonaId == id, !allPersonas.contains(where: { $0.id == id }) {
+            selectedPersonaId = nil
+        }
     }
 
     // MARK: - App Rule Management

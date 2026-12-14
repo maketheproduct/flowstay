@@ -84,12 +84,14 @@ final class AppStateTests: XCTestCase {
             isBuiltIn: false
         )
         appState.addPersona(persona)
+        appState.selectedPersonaId = persona.id
         let countAfterAdd = appState.allPersonas.count
 
         appState.deletePersona(id: persona.id)
 
         XCTAssertEqual(appState.allPersonas.count, countAfterAdd - 1)
         XCTAssertFalse(appState.allPersonas.contains(where: { $0.id == persona.id }))
+        XCTAssertNil(appState.selectedPersonaId)
     }
 
     func testCannotDeleteBuiltInPersona() {
