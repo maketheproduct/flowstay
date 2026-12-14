@@ -24,6 +24,7 @@ class FlowstayAppDelegate: NSObject, NSApplicationDelegate, MenuBarPopoverContro
     private var statusItem: NSStatusItem!
     private var statusItemActionBridge: StatusItemActionBridge?
     private var popover: NSPopover!
+    private var popoverOutsideClickMonitor: Any?
     private var cancellables = Set<AnyCancellable>()
 
     // MARK: - Windows
@@ -1309,6 +1310,14 @@ extension FlowstayAppDelegate {
         installPopoverContent(size: popoverSize, appearance: appearance)
         popover.contentViewController?.view.layoutSubtreeIfNeeded()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        // A menu bar app is not active, so .transient alone never sees clicks in other apps.
+        popoverOutsideClickMonitor = popoverOutsideClickMonitor ?? NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown]
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.closePopoverDirect()
+            }
+        }
         if !popover.isShown {
             logger.warning("[AppDelegate] Popover show requested but popover remained hidden")
         }
@@ -1323,6 +1332,10 @@ extension FlowstayAppDelegate {
     @MainActor
     private func closePopoverDirect() {
         popover.performClose(nil)
+        if let monitor = popoverOutsideClickMonitor {
+            NSEvent.removeMonitor(monitor)
+            popoverOutsideClickMonitor = nil
+        }
     }
 
     @MainActor
