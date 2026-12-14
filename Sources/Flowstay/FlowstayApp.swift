@@ -257,6 +257,17 @@ class FlowstayAppDelegate: NSObject, NSApplicationDelegate, MenuBarPopoverContro
 
         permissionManager = PermissionManager()
         appState = AppState()
+        Task { [appState] in
+            appState.recentTranscripts = await TranscriptionHistoryStore.shared.getAllOrEmpty().map {
+                TranscriptItem(
+                    text: $0.processedText,
+                    originalText: $0.wasProcessed ? $0.rawText : nil,
+                    personaId: $0.personaId,
+                    timestamp: $0.timestamp,
+                    duration: $0.duration
+                )
+            }
+        }
         GlobalShortcutsManager.setHoldInputSource(appState.holdToTalkInputSource)
         engineCoordinator = EngineCoordinatorViewModel(appState: appState)
         personasEngine = PersonasEngine()
