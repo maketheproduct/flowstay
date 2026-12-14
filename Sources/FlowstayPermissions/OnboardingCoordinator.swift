@@ -880,7 +880,7 @@ final class OnboardingCoordinator: ObservableObject {
                 }
             }
 
-            firstWinCaptureTask = Task { [weak self] in
+            firstWinCaptureTask = Task { [weak self = self] in
                 await self?.captureFirstWinTranscript(for: mode)
             }
         }
