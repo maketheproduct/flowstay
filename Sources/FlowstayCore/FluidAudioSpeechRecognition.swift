@@ -72,17 +72,17 @@ private struct AudioVisualizationUpdate {
 }
 
 private struct AudioBufferProcessingResult {
-    let hasAudioActivity: Bool
     let didDetectSpeechTransition: Bool
     let visualizationUpdate: AudioVisualizationUpdate?
 
     var requiresMainActorUpdate: Bool {
-        hasAudioActivity || didDetectSpeechTransition || visualizationUpdate != nil
+        didDetectSpeechTransition || visualizationUpdate != nil
     }
 }
 
 private struct AudioProcessingSnapshot {
     let lastSpeechDetectedAt: Date?
+    let lastAudioActivityAt: Date?
 }
 
 private actor FluidAudioBufferProcessor {
@@ -97,6 +97,7 @@ private actor FluidAudioBufferProcessor {
     private var lastStrongSpeechDetectedAt: Date?
     /// Also refreshed by weak trailing syllables, so stopping waits for them.
     private var lastSpeechActivityAt: Date?
+    private var lastAudioActivityAt: Date?
     private var hasDetectedSpeechInCurrentSession = false
     private var lastVisualizationUpdateAt: Date?
     private var previousWaveformSamples: [Float] = []
@@ -122,30 +123,40 @@ private actor FluidAudioBufferProcessor {
     func resetSession() {
         lastStrongSpeechDetectedAt = nil
         lastSpeechActivityAt = nil
+        lastAudioActivityAt = nil
         hasDetectedSpeechInCurrentSession = false
         lastVisualizationUpdateAt = nil
         previousWaveformSamples = []
     }
 
     func snapshot() -> AudioProcessingSnapshot {
-        AudioProcessingSnapshot(lastSpeechDetectedAt: lastSpeechActivityAt)
+        AudioProcessingSnapshot(
+            lastSpeechDetectedAt: lastSpeechActivityAt,
+            lastAudioActivityAt: lastAudioActivityAt
+        )
     }
 
     func process(
         samples: [Float],
-        rms: Float?,
         suppressVisualization: Bool
     ) async -> AudioBufferProcessingResult {
         guard !samples.isEmpty else {
             return AudioBufferProcessingResult(
-                hasAudioActivity: false,
                 didDetectSpeechTransition: false,
                 visualizationUpdate: nil
             )
         }
 
-        let computedRms = rms ?? sqrt(samples.map { $0 * $0 }.reduce(0, +) / Float(samples.count))
-        let peakAmplitude = samples.map { abs($0) }.max() ?? 0
+        var sumOfSquares: Float = 0
+        var peakAmplitude: Float = 0
+        for sample in samples {
+            sumOfSquares += sample * sample
+            let magnitude = abs(sample)
+            if magnitude > peakAmplitude {
+                peakAmplitude = magnitude
+            }
+        }
+        let computedRms = sqrt(sumOfSquares / Float(samples.count))
         let now = Date()
         let hasStrongSpeechSignal = computedRms > silenceThreshold || peakAmplitude > peakSpeechThreshold
         let hasWeakSpeechSignal = computedRms > lowSignalThreshold || peakAmplitude > (peakSpeechThreshold * 0.6)
@@ -163,6 +174,9 @@ private actor FluidAudioBufferProcessor {
         let didDetectSpeechTransition = hasStrongSpeechSignal && !hasDetectedSpeechInCurrentSession
         if hasStrongSpeechSignal {
             hasDetectedSpeechInCurrentSession = true
+        }
+        if hasAudioActivity {
+            lastAudioActivityAt = now
         }
         if speechActivity.shouldRefreshStrongSpeechAnchor {
             lastStrongSpeechDetectedAt = now
@@ -183,7 +197,6 @@ private actor FluidAudioBufferProcessor {
         )
 
         return AudioBufferProcessingResult(
-            hasAudioActivity: hasAudioActivity,
             didDetectSpeechTransition: didDetectSpeechTransition,
             visualizationUpdate: visualizationUpdate
         )
@@ -381,9 +394,6 @@ public final class FluidAudioSpeechRecognition: NSObject, ObservableObject {
         waveformNoiseFloorRms: waveformNoiseFloorRms
     )
 
-    private var audioLevelTimer: Timer?
-
-    /// Download monitoring task
     private var downloadMonitorTask: Task<Void, Never>?
     private let halCaptureBackend: any AudioInputCaptureBackend
     private let avAudioEngineFallbackBackend: any AudioInputCaptureBackend
@@ -410,6 +420,7 @@ public final class FluidAudioSpeechRecognition: NSObject, ObservableObject {
 
     /// Silence detection timer
     private var silenceDetectionTimer: Timer?
+    private var hasDetectedSpeechInSession = false
 
     /// Reference to AppState for silence timeout configuration
     private weak var appState: AppState?
@@ -473,8 +484,6 @@ public final class FluidAudioSpeechRecognition: NSObject, ObservableObject {
         downloadMonitorTask = nil
         safetyWatchdogTask?.cancel()
         safetyWatchdogTask = nil
-        audioLevelTimer?.invalidate()
-        audioLevelTimer = nil
         silenceDetectionTimer?.invalidate()
         silenceDetectionTimer = nil
         sampleContinuation?.finish()
@@ -491,6 +500,7 @@ public final class FluidAudioSpeechRecognition: NSObject, ObservableObject {
         }
         isRecording = false
         userInitiatedStop = false
+        hasDetectedSpeechInSession = false
         audioLevel = 0.0
         waveformSamples = []
     }
@@ -659,6 +669,7 @@ public final class FluidAudioSpeechRecognition: NSObject, ObservableObject {
                 hasCalledCompletion = false
             }
             userInitiatedStop = false
+            hasDetectedSpeechInSession = false
         }
         await audioBufferProcessor.resetSession()
 
@@ -848,7 +859,6 @@ public final class FluidAudioSpeechRecognition: NSObject, ObservableObject {
         inputDeviceLossObserver = AudioInputDeviceLossObserver(deviceID: snapshot.deviceID) { [weak self] in
             self?.handleRecordingInputLost()
         }
-        startAudioLevelMonitoring()
         armSilenceDetection()
         logger.info("[FluidAudioSpeechRecognition] Recording started after verified sample delivery")
         return true
@@ -858,16 +868,18 @@ public final class FluidAudioSpeechRecognition: NSObject, ObservableObject {
         sampleContinuation?.finish()
         let (stream, continuation) = AsyncStream<[Float]>.makeStream()
         sampleContinuation = continuation
-        sampleConsumerTask = Task { @MainActor [weak self] in
+        let processor = audioBufferProcessor
+        sampleConsumerTask = Task.detached(priority: .userInitiated) { [weak self, processor] in
             for await samples in stream {
-                guard let self, !self.isShuttingDown else { return }
-                let rms = sqrt(samples.map { $0 * $0 }.reduce(0, +) / Float(samples.count))
-                let result = await audioBufferProcessor.process(
+                if Task.isCancelled { return }
+                let result = await processor.process(
                     samples: samples,
-                    rms: rms,
                     suppressVisualization: false
                 )
-                applyProcessedAudioResult(result)
+                guard result.requiresMainActorUpdate else { continue }
+                await MainActor.run { [weak self] in
+                    self?.applyProcessedAudioResult(result)
+                }
             }
         }
         return continuation
@@ -926,11 +938,11 @@ public final class FluidAudioSpeechRecognition: NSObject, ObservableObject {
 
         // Mark as stopped for UI immediately
         isRecording = false
+        hasDetectedSpeechInSession = false
         inputDeviceLossObserver?.invalidate()
         inputDeviceLossObserver = nil
         audioLevel = 0.0
         waveformSamples = []
-        stopAudioLevelMonitoring()
         stopSilenceDetectionTimer()
 
         // Safety watchdog: if the cleanup chain below hasn't fired onTranscriptionComplete
@@ -1043,10 +1055,8 @@ public final class FluidAudioSpeechRecognition: NSObject, ObservableObject {
 
         if result.didDetectSpeechTransition {
             logger.info("[FluidAudioSpeechRecognition] First speech detected - starting silence timeout tracking")
-        }
-
-        if result.hasAudioActivity {
-            resetSilenceDetectionTimer()
+            hasDetectedSpeechInSession = true
+            scheduleSilenceDetectionTimer()
         }
 
         if let visualizationUpdate = result.visualizationUpdate {
@@ -1119,26 +1129,6 @@ public final class FluidAudioSpeechRecognition: NSObject, ObservableObject {
         }
     }
 
-    private func startAudioLevelMonitoring() {
-        audioLevelTimer?.invalidate()
-        audioLevelTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                // Smooth decay when no audio
-                if self.audioLevel > 0.01 {
-                    self.audioLevel *= 0.9
-                }
-            }
-        }
-    }
-
-    private func stopAudioLevelMonitoring() {
-        audioLevelTimer?.invalidate()
-        audioLevelTimer = nil
-    }
-
-    // Removed continuous audio injection - it was causing buffer issues
-
     private func armSilenceDetection() {
         guard let appState else { return }
 
@@ -1149,30 +1139,46 @@ public final class FluidAudioSpeechRecognition: NSObject, ObservableObject {
         }
 
         logger.debug("[FluidAudioSpeechRecognition] Silence timer armed (starts after first speech)")
+        if hasDetectedSpeechInSession {
+            scheduleSilenceDetectionTimer()
+        }
     }
 
-    /// Reset the silence detection timer - called when audio activity is detected
-    private func resetSilenceDetectionTimer() {
+    private func scheduleSilenceDetectionTimer(after delay: TimeInterval? = nil) {
         guard let appState, isRecording else { return }
 
-        // Invalidate existing timer
         silenceDetectionTimer?.invalidate()
+        silenceDetectionTimer = nil
 
-        // Start a fresh timer
         let timeoutInterval = appState.silenceTimeoutSeconds
-        if timeoutInterval <= 0 {
-            logger.debug("[FluidAudioSpeechRecognition] Silence detection disabled (timeout: \(timeoutInterval, privacy: .public)s)")
-            return
-        }
-        silenceDetectionTimer = Timer.scheduledTimer(withTimeInterval: timeoutInterval, repeats: false) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, isRecording else { return }
+        guard timeoutInterval > 0 else { return }
 
-                logger.info("[FluidAudioSpeechRecognition] Silence detected for \(timeoutInterval, privacy: .public)s, stopping recording")
-                sendSilenceTimeoutNotification()
-                stopRecording()
+        let interval = max(0.1, delay ?? timeoutInterval)
+        silenceDetectionTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                await self?.handleSilenceDetectionTimerFired()
             }
         }
+    }
+
+    private func handleSilenceDetectionTimerFired() async {
+        guard let appState, isRecording else { return }
+
+        let timeoutInterval = appState.silenceTimeoutSeconds
+        guard timeoutInterval > 0 else { return }
+
+        let lastActivity = await audioBufferProcessor.snapshot().lastAudioActivityAt
+        if let lastActivity {
+            let elapsed = Date().timeIntervalSince(lastActivity)
+            if elapsed < timeoutInterval {
+                scheduleSilenceDetectionTimer(after: timeoutInterval - elapsed)
+                return
+            }
+        }
+
+        logger.info("[FluidAudioSpeechRecognition] Silence detected for \(timeoutInterval, privacy: .public)s, stopping recording")
+        sendSilenceTimeoutNotification()
+        stopRecording()
     }
 
     /// Send a notification when recording stops due to silence timeout
