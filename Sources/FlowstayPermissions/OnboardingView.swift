@@ -515,9 +515,13 @@ private struct ReadinessScene: View {
             }
 
             if let error = snapshot.modelError {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
-                    .foregroundStyle(.orange)
+                Label {
+                    Text(error)
+                        .font(.callout)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
             }
 
             Spacer(minLength: 0)
@@ -628,10 +632,14 @@ private struct ShortcutTutorialScene: View {
     private var footer: some View {
         HStack(spacing: 12) {
             if let error = snapshot.tutorialError {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
-                    .foregroundStyle(.orange)
-                    .lineLimit(2)
+                Label {
+                    Text(error)
+                        .font(.callout)
+                        .lineLimit(2)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
             } else if snapshot.showShortcutHelp {
                 Text("Not working?")
                     .foregroundStyle(.secondary)
