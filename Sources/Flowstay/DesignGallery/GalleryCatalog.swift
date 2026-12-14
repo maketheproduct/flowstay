@@ -119,8 +119,8 @@
                 ),
                 TranscriptionRecord(
                     timestamp: now.addingTimeInterval(-3600 * 26), duration: 21,
-                    rawText: "Hi Sam, thanks for the notes on the draft. I've folded in the changes to the intro and moved the pricing table into the appendix so the main flow reads more easily. Let me know if anything else stands out.",
-                    processedText: "Hi Sam, thanks for the notes on the draft. I've folded in the changes to the intro and moved the pricing table into the appendix so the main flow reads more easily. Let me know if anything else stands out.",
+                    rawText: "Hi Sam, thanks for the notes on the draft. I've folded in the changes to the intro and moved the pricing table into the appendix. Let me know if anything else stands out.",
+                    processedText: "Hi Sam, thanks for the notes on the draft. I've folded in the changes to the intro and moved the pricing table into the appendix. Let me know if anything else stands out.",
                     appName: "Mail"
                 ),
                 TranscriptionRecord(
@@ -247,6 +247,7 @@
         private static let notchSize = CGSize(width: 185, height: 32)
 
         private static func overlayEntries() -> [GalleryEntry] {
+            // swiftlint:disable:next large_tuple
             let states: [(String, OverlayDisplayState, OverlayLayoutMode, OverlayRightSegmentMode)] = [
                 ("recording", .recording, .splitAroundNotch, .liveWave),
                 ("warming", .warming, .leftExtension, .hidden),

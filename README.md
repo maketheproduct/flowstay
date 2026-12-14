@@ -21,7 +21,7 @@ Download the latest release from [flowstay.app](https://flowstay.app).
 
 ## Requirements
 
-- macOS 14+ to run; Apple Intelligence personas need macOS 26+
+- macOS 26+ to run
 - Xcode 26+ (Swift 6.2) to build; tested on Xcode 27.2 and macOS 27
 
 ## Build

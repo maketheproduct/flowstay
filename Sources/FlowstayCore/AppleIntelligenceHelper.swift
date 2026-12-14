@@ -9,7 +9,7 @@ public enum AppleIntelligenceStatus {
     case unavailable
 }
 
-public struct AppleIntelligenceHelper {
+public enum AppleIntelligenceHelper {
     /// Check if Apple Intelligence is available on this system
     public static func isAvailable() -> Bool {
         SystemLanguageModel.default.isAvailable
