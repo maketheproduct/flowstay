@@ -964,7 +964,7 @@ struct CreatePersonaView: View {
             id: UUID().uuidString,
             name: name,
             instruction: instruction,
-            emoji: emoji.isEmpty ? nil : emoji,
+            emoji: emoji.isEmpty ? "😀" : emoji,
             isBuiltIn: false
         )
         appState.addPersona(newPersona)
@@ -1125,7 +1125,7 @@ struct EditPersonaView: View {
         var updatedPersona = persona
         updatedPersona.name = editedName
         updatedPersona.instruction = editedInstruction
-        updatedPersona.emoji = editedEmoji.isEmpty ? nil : editedEmoji
+        updatedPersona.emoji = editedEmoji.isEmpty ? "😀" : editedEmoji
         appState.updatePersona(updatedPersona)
         onDismiss()
     }
