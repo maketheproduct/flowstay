@@ -48,7 +48,7 @@ struct OnboardingKeyboardVisual: View {
                 }
             }
             .padding(.horizontal, 22)
-            .padding(.vertical, 20)
+            .padding(.vertical, 16)
         }
         .frame(maxWidth: .infinity)
         .frame(height: layout.height)
@@ -57,7 +57,13 @@ struct OnboardingKeyboardVisual: View {
     }
 
     private func normalize(_ label: String) -> String {
-        label.lowercased().replacingOccurrences(of: " ", with: "")
+        switch label.lowercased().replacingOccurrences(of: " ", with: "") {
+        case "⌥": "option"
+        case "⌘": "command"
+        case "⌃": "control"
+        case "⇧": "shift"
+        case let value: value
+        }
     }
 }
 
@@ -162,7 +168,7 @@ private struct KeyboardClusterLayout {
             includesSpace: includesSpace
         )
 
-        height = topRow.isEmpty ? 108 : 124
+        height = topRow.isEmpty ? 108 : 136
     }
 
     private static func alphaRow(

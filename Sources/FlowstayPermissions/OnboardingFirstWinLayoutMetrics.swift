@@ -14,7 +14,7 @@ struct OnboardingFirstWinLayoutMetrics {
     static func make(availableHeight: CGFloat) -> OnboardingFirstWinLayoutMetrics {
         let stackSpacing: CGFloat = 16
         let titleBlockHeight: CGFloat = 52
-        let keyboardHeight: CGFloat = 112
+        let keyboardHeight: CGFloat = 136
         let footerHeight: CGFloat = 48
 
         let fixedHeight = titleBlockHeight
