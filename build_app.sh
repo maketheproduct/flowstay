@@ -88,7 +88,7 @@ collect_release_bundles() {
                 RELEASE_BUNDLE_PATHS+=("$bundle_path")
                 RELEASE_BUNDLE_NAMES+=("$bundle_name")
             fi
-        done < <(find "$dir" -maxdepth 1 -type d -name '*.bundle' | sort)
+        done < <(find -L "$dir" -maxdepth 1 -type d -name '*.bundle' | sort)
     done
 
     if [ "${#RELEASE_BUNDLE_NAMES[@]}" -eq 0 ]; then
@@ -132,6 +132,7 @@ extract_bundle_name_from_accessor() {
 patch_release_bundle_accessors() {
     RELEASE_ACCESSOR_PATHS=()
     PATCHED_ACCESSOR_COUNT=0
+    [ "${#REFERENCED_RELEASE_BUNDLE_NAMES[@]}" -gt 0 ] || return 0
 
     local accessor bundle_name
     while IFS= read -r accessor; do
@@ -179,6 +180,7 @@ patch_release_bundle_accessors() {
 
 verify_patched_release_accessors() {
     local accessor bundle_name
+    [ "${#RELEASE_ACCESSOR_PATHS[@]}" -gt 0 ] || return 0
 
     for accessor in "${RELEASE_ACCESSOR_PATHS[@]}"; do
         bundle_name=$(extract_bundle_name_from_accessor "$accessor")
@@ -285,7 +287,7 @@ fi
 # Copy Sparkle framework from release build
 echo "Copying Sparkle framework..."
 mkdir -p "$APP_DIR/Contents/Frameworks"
-SPARKLE_FRAMEWORK=".build/arm64-apple-macosx/release/Sparkle.framework"
+SPARKLE_FRAMEWORK="$BUILD_DIR/release/Sparkle.framework"
 if [ -d "$SPARKLE_FRAMEWORK" ]; then
     rm -rf "$APP_DIR/Contents/Frameworks/Sparkle.framework"
     cp -R "$SPARKLE_FRAMEWORK" "$APP_DIR/Contents/Frameworks/"
