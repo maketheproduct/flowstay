@@ -6,6 +6,8 @@
 
 Flowstay is a macOS menu bar app for fast transcription with smart workflows, running on [FluidAudio](https://github.com/FluidInference/FluidAudio).
 
+Download the latest release from [flowstay.app](https://flowstay.app).
+
 ## Screenshots
 
 ### Menu Bar Ready State
@@ -19,8 +21,8 @@ Flowstay is a macOS menu bar app for fast transcription with smart workflows, ru
 
 ## Requirements
 
-- macOS 15+
-- Xcode 15+ (or Swift 6.2 toolchain)
+- macOS 14+ to run; Apple Intelligence personas need macOS 26+
+- Xcode 26+ (Swift 6.2) to build; tested on Xcode 27.2 and macOS 27
 
 ## Build
 
@@ -33,6 +35,13 @@ swift build -c release
 ```bash
 ./build_app.sh
 open /Applications/Flowstay.app
+```
+
+Without a Developer ID certificate, build an unsigned copy and run it from the build folder:
+
+```bash
+./build_app.sh --no-sign --skip-install
+open build/Flowstay.app
 ```
 
 ## Tests
