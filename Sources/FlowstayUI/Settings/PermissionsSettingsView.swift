@@ -47,8 +47,11 @@ struct PermissionsSettingsView: View {
 
             if status.recoveryNeeded {
                 Section("Startup Help") {
-                    SettingsNotice(kind: .warning, text: "Flowstay had trouble starting last time, so some features are limited.")
-                    Button("Fix Startup Issues…", action: actions.openRecovery)
+                    HStack {
+                        SettingsNotice(kind: .warning, text: "Flowstay had trouble starting last time, so some features are limited.")
+                        Spacer()
+                        Button("Fix Startup Issues…", action: actions.openRecovery)
+                    }
                 }
             }
         }
