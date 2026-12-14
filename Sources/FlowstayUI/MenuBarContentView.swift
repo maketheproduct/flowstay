@@ -284,16 +284,18 @@ public struct MenuBarView: View {
                 Spacer()
 
                 if !appState.recentTranscripts.isEmpty {
-                    Text("Clear")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Color.flowstayBlue)
-                        .padding(.vertical, 2)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            DispatchQueue.main.async {
-                                appState.recentTranscripts.removeAll()
-                            }
+                    Button {
+                        DispatchQueue.main.async {
+                            appState.recentTranscripts.removeAll()
                         }
+                    } label: {
+                        Text("Clear")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.flowstayBlue)
+                            .padding(.vertical, 2)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 16)
@@ -347,30 +349,34 @@ public struct MenuBarView: View {
 
             // Bottom actions
             HStack(spacing: 12) {
-                menuActionLabel(title: "Settings", systemImage: "gear")
-                    .onTapGesture(perform: openSettingsWindow)
+                Button(action: openSettingsWindow) { menuActionLabel(title: "Settings", systemImage: "gear") }
+                    .buttonStyle(.plain)
 
                 if recoverySnapshot.isDegradedLaunch {
-                    menuActionLabel(title: "Fix Startup Issues", systemImage: "wrench.and.screwdriver")
-                        .onTapGesture(perform: openRecoveryWindow)
+                    Button(action: openRecoveryWindow) {
+                        menuActionLabel(title: "Fix Startup Issues", systemImage: "wrench.and.screwdriver")
+                    }
+                    .buttonStyle(.plain)
                 }
 
                 Spacer()
 
-                Text("Quit")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 2)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        // Post notification to allow modals to dismiss first
-                        NotificationCenter.default.post(name: Notification.Name("FlowstayWillTerminate"), object: nil)
+                Button {
+                    // Post notification to allow modals to dismiss first
+                    NotificationCenter.default.post(name: Notification.Name("FlowstayWillTerminate"), object: nil)
 
-                        // Give modals time to dismiss before terminating
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                            NSApplication.shared.terminate(nil)
-                        }
+                    // Give modals time to dismiss before terminating
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        NSApplication.shared.terminate(nil)
                     }
+                } label: {
+                    Text("Quit")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 2)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
@@ -638,16 +644,18 @@ struct ModernRecordingButton: View {
     let action: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: isRecording ? "stop.fill" : "mic.fill")
-                .font(.system(size: 14, weight: .semibold))
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: isRecording ? "stop.fill" : "mic.fill")
+                    .font(.system(size: 14, weight: .semibold))
 
-            Text(isRecording ? "Stop transcription" : "Start transcription")
-                .font(.system(size: 14, weight: .medium))
+                Text(isRecording ? "Stop transcription" : "Start transcription")
+                    .font(.system(size: 14, weight: .medium))
+            }
+            .modifier(ModernRecordingButtonModifier(isRecording: isRecording))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
         }
-        .modifier(ModernRecordingButtonModifier(isRecording: isRecording))
-        .contentShape(RoundedRectangle(cornerRadius: 10))
-        .onTapGesture(perform: action)
+        .buttonStyle(.plain)
     }
 }
 
