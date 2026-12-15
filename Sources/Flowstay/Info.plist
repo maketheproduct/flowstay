@@ -56,7 +56,7 @@
 	<key>SUFeedURL</key>
 	<string>https://flowstay.app/appcast.xml</string>
 	<key>SUPublicEDKey</key>
-	<string>foYBfJg8Bo15E6jmcS2RLdHyXyXkXRDbw+jSgZR3Pgk=</string>
+	<string>jO4iIKEfkgsoxH7X6lUhVd0xY32md+27sYOOYJJiCgk=</string>
 	<key>SUScheduledCheckInterval</key>
 	<integer>3600</integer>
 </dict>
