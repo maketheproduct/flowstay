@@ -72,18 +72,17 @@ struct GeneralSettingsView: View {
                     title: "Paste into the active app",
                     symbol: "doc.on.clipboard.fill",
                     tint: .teal,
-                    detail: status.hasAccessibilityPermission ? nil : "Needs Accessibility permission."
+                    detail: status.hasAccessibilityPermission ? nil : "Turn on Flowstay in Privacy & Security."
                 ) {
-                    Toggle("", isOn: Binding(
-                        get: { status.hasAccessibilityPermission && appState.autoPasteEnabled },
-                        set: { appState.autoPasteEnabled = $0 }
-                    ))
-                    .labelsHidden()
-                    .disabled(!status.hasAccessibilityPermission)
-                }
-
-                if !status.hasAccessibilityPermission {
-                    Button("Grant Accessibility Permission…", action: actions.requestAccessibility)
+                    if status.hasAccessibilityPermission {
+                        Toggle("Paste into the active app", isOn: $appState.autoPasteEnabled)
+                            .labelsHidden()
+                    } else {
+                        Button("Enable…") {
+                            appState.autoPasteEnabled = true
+                            actions.requestAccessibility()
+                        }
+                    }
                 }
 
                 SettingsRow(

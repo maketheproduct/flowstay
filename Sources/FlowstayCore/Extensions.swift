@@ -132,17 +132,6 @@ public enum SystemPreferencesHelper {
         var urlString: String {
             switch self {
             case .accessibilityPrivacy:
-                "x-apple.systempreferences.com.apple.preference.security?Privacy_Accessibility"
-            case .microphonePrivacy:
-                "x-apple.systempreferences.com.apple.preference.security?Privacy_Microphone"
-            case .generalPrivacy:
-                "x-apple.systempreferences.com.apple.preference.security"
-            }
-        }
-
-        var fallbackUrlString: String {
-            switch self {
-            case .accessibilityPrivacy:
                 "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
             case .microphonePrivacy:
                 "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
@@ -154,23 +143,8 @@ public enum SystemPreferencesHelper {
 
     @MainActor
     public static func open(_ pane: PreferencePane) -> Bool {
-        // Try modern URL scheme first
-        if let url = URL(string: pane.urlString) {
-            let success = NSWorkspace.shared.open(url)
-            if success {
-                return true
-            }
-        }
-
-        // Fallback to legacy URL scheme
-        if let fallbackUrl = URL(string: pane.fallbackUrlString) {
-            let success = NSWorkspace.shared.open(fallbackUrl)
-            if success {
-                return true
-            }
-        }
-
-        return false
+        guard let url = URL(string: pane.urlString) else { return false }
+        return NSWorkspace.shared.open(url)
     }
 
     @MainActor

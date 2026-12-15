@@ -118,7 +118,6 @@ public struct OnboardingView: View {
             changeShortcut: { coordinator.presentShortcutPicker() },
             skipTutorial: { coordinator.skipTutorial() },
             requestAccessibility: { coordinator.requestAccessibilityPermission() },
-            openAccessibilitySettings: { coordinator.openAccessibilitySettings() },
             complete: { coordinator.completeOnboarding() }
         )
     }
@@ -155,8 +154,6 @@ public struct OnboardingSnapshot: Equatable {
     public var accessibilityDescription = ""
     public var accessibilityRecoverySteps: [String] = []
     public var accessibilityActionTitle = "Turn On Auto-Paste"
-    public var showAccessibilitySettingsButton = false
-    public var isRequestingAccessibility = false
 
     // Done
     public var shortcutHint = ""
@@ -179,7 +176,6 @@ public struct OnboardingActions {
     public var changeShortcut: () -> Void
     public var skipTutorial: () -> Void
     public var requestAccessibility: () -> Void
-    public var openAccessibilitySettings: () -> Void
     public var complete: () -> Void
 
     public init(
@@ -192,7 +188,6 @@ public struct OnboardingActions {
         changeShortcut: @escaping () -> Void = {},
         skipTutorial: @escaping () -> Void = {},
         requestAccessibility: @escaping () -> Void = {},
-        openAccessibilitySettings: @escaping () -> Void = {},
         complete: @escaping () -> Void = {}
     ) {
         self.moveNext = moveNext
@@ -204,7 +199,6 @@ public struct OnboardingActions {
         self.changeShortcut = changeShortcut
         self.skipTutorial = skipTutorial
         self.requestAccessibility = requestAccessibility
-        self.openAccessibilitySettings = openAccessibilitySettings
         self.complete = complete
     }
 }
@@ -231,9 +225,7 @@ extension OnboardingCoordinator {
         snapshot.accessibilityGranted = accessibilityGranted
         snapshot.accessibilityDescription = accessibilityDescriptionText
         snapshot.accessibilityRecoverySteps = accessibilityRecoverySteps
-        snapshot.accessibilityActionTitle = accessibilityPrimaryActionTitle
-        snapshot.showAccessibilitySettingsButton = showAccessibilityFallbackHint
-        snapshot.isRequestingAccessibility = isRequestingAccessibility
+        snapshot.accessibilityActionTitle = accessibilityStatus == .authorized ? "Turn On Auto-Paste" : "Open System Settings…"
         snapshot.shortcutHint = actionHint
         snapshot.canComplete = canCompleteOnboarding
         return snapshot
@@ -671,7 +663,7 @@ private struct AutoPasteScene: View {
 
     var body: some View {
         VStack(spacing: 28) {
-            SceneTitle(title: "Paste where you're typing", subtitle: "Turn on Accessibility so Flowstay can put your words straight into the app you're using.")
+            SceneTitle(title: "Paste where you're typing", subtitle: "Let Flowstay insert each transcript into the app you’re using.")
 
             OnboardingCard {
                 ChecklistRow(
@@ -683,8 +675,6 @@ private struct AutoPasteScene: View {
                 ) {
                     if snapshot.accessibilityGranted {
                         DoneLabel(title: "On")
-                    } else if snapshot.isRequestingAccessibility {
-                        ProgressView().controlSize(.small)
                     }
                 }
 
@@ -711,29 +701,22 @@ private struct AutoPasteScene: View {
             }
 
             if !snapshot.accessibilityGranted {
-                HStack(spacing: 10) {
-                    Button(snapshot.accessibilityActionTitle, action: actions.requestAccessibility)
-                        .controlSize(.large)
-                        .disabled(snapshot.isRequestingAccessibility)
-                    if snapshot.showAccessibilitySettingsButton {
-                        Button("Open Accessibility Settings…", action: actions.openAccessibilitySettings)
-                            .controlSize(.large)
-                            .disabled(snapshot.isRequestingAccessibility)
-                    }
-                }
+                Button(snapshot.accessibilityActionTitle, action: actions.requestAccessibility)
+                    .onboardingPrimaryButton()
             }
 
             Spacer(minLength: 0)
 
             HStack {
-                if !snapshot.accessibilityGranted {
-                    Text("You can turn this on later in Settings.")
-                        .font(.callout)
+                Spacer()
+                if snapshot.accessibilityGranted {
+                    Button("Continue", action: actions.moveNext)
+                        .onboardingPrimaryButton()
+                } else {
+                    Button("Continue Without Auto-Paste", action: actions.moveNext)
+                        .buttonStyle(.borderless)
                         .foregroundStyle(.secondary)
                 }
-                Spacer()
-                Button("Continue", action: actions.moveNext)
-                    .onboardingPrimaryButton()
             }
         }
         .frame(maxWidth: 560)
