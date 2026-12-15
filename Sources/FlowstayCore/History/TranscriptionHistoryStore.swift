@@ -34,6 +34,17 @@ public actor TranscriptionHistoryStore {
     private let logger = Logger(subsystem: "com.flowstay.core", category: "TranscriptionHistory")
     private let fileManager: FileManager
     private let customHistoryDirectoryURL: URL?
+    private let iso8601Formatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter
+    }()
+
+    private let fileNameDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+        return formatter
+    }()
 
     init(
         fileManager: FileManager = .default,
@@ -150,6 +161,35 @@ public actor TranscriptionHistoryStore {
         }
     }
 
+    /// Get the most recent transcription records without parsing the entire history directory
+    public func getRecent(limit: Int) async -> [TranscriptionRecord] {
+        guard limit > 0 else { return [] }
+        let directory = historyDirectory()
+
+        let files: [URL]
+        do {
+            files = try markdownFiles(in: directory)
+                .sorted { $0.lastPathComponent > $1.lastPathComponent }
+        } catch {
+            logger.error("[History] Failed to list recent records: \(error.localizedDescription)")
+            return []
+        }
+
+        var records: [TranscriptionRecord] = []
+        records.reserveCapacity(min(limit, files.count))
+        for file in files {
+            if let record = parseMarkdownFile(file) {
+                records.append(record)
+                if records.count >= limit {
+                    break
+                }
+            }
+        }
+
+        records.sort { $0.timestamp > $1.timestamp }
+        return records
+    }
+
     /// Delete a specific record
     /// - Throws: HistoryError.deleteFailed if the record cannot be deleted
     public func delete(_ id: UUID) async throws {
@@ -197,12 +237,17 @@ public actor TranscriptionHistoryStore {
             return 0
         }
         let directory = historyDirectory()
+        // Files are named by date, so anything named after the cutoff (plus 48 h for time zones) is too new to parse.
+        let safeFilenameCutoffPrefix = fileNameDateFormatter.string(from: cutoffDate.addingTimeInterval(48 * 3600))
         var deletedCount = 0
 
         do {
             let files = try markdownFiles(in: directory)
 
             for file in files {
+                if file.lastPathComponent > safeFilenameCutoffPrefix {
+                    continue
+                }
                 if let record = parseMarkdownFile(file), record.timestamp < cutoffDate {
                     try fileManager.removeItem(at: file)
                     deletedCount += 1
@@ -262,9 +307,6 @@ public actor TranscriptionHistoryStore {
     /// Write a record as a markdown file
     private func writeMarkdownFile(_ record: TranscriptionRecord) throws {
         let path = filePath(for: record)
-
-        let iso8601Formatter = ISO8601DateFormatter()
-        iso8601Formatter.formatOptions = [.withInternetDateTime]
 
         var content = """
         ---
@@ -343,8 +385,6 @@ public actor TranscriptionHistoryStore {
         }
 
         // Parse timestamp
-        let iso8601Formatter = ISO8601DateFormatter()
-        iso8601Formatter.formatOptions = [.withInternetDateTime]
         guard let timestamp = iso8601Formatter.date(from: timestampString) else {
             return nil
         }

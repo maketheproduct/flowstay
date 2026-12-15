@@ -264,7 +264,7 @@ class FlowstayAppDelegate: NSObject, NSApplicationDelegate, MenuBarPopoverContro
         permissionManager = PermissionManager()
         appState = AppState()
         Task { [appState] in
-            appState.recentTranscripts = await TranscriptionHistoryStore.shared.getAllOrEmpty().map {
+            appState.recentTranscripts = await TranscriptionHistoryStore.shared.getRecent(limit: 20).map {
                 TranscriptItem(
                     text: $0.processedText,
                     originalText: $0.wasProcessed ? $0.rawText : nil,
