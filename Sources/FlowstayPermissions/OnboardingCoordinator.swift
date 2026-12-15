@@ -154,7 +154,6 @@ final class OnboardingCoordinator: ObservableObject {
     @Published private(set) var isToggleKeyPressed = false
     @Published private(set) var isHoldKeyPressed = false
 
-    @Published var isRequestingAccessibility = false
     @Published var showAccessibilityFallbackHint = false
     @Published private(set) var viewCommand: OnboardingViewCommand?
 
@@ -218,31 +217,27 @@ final class OnboardingCoordinator: ObservableObject {
     }
 
     var accessibilityGranted: Bool {
-        accessibilityStatus == .authorized
+        accessibilityStatus == .authorized && appState.autoPasteEnabled
     }
 
     var accessibilityDescriptionText: String {
         if accessibilityGranted {
-            return "Auto-paste is on. Flowstay can insert transcribed text into the app you're using."
+            return "Flowstay will paste your next transcript at the cursor."
         }
-
-        if showAccessibilityFallbackHint {
-            return "macOS shows this approval outside Flowstay. If you do not see it immediately, use Accessibility settings and enable Flowstay there."
+        if accessibilityStatus == .authorized {
+            return "Flowstay has permission to paste, but auto-paste is off."
         }
-
-        return "Flowstay uses Accessibility only to paste the text it transcribes into the app you are using."
-    }
-
-    var accessibilityPrimaryActionTitle: String {
-        showAccessibilityFallbackHint ? "Show Prompt Again" : "Turn On Auto-Paste"
+        if #available(macOS 27, *) {
+            return "Turn on Flowstay in Privacy & Security → Device Control and Data Access."
+        }
+        return "Turn on Flowstay in Privacy & Security → Accessibility."
     }
 
     var accessibilityRecoverySteps: [String] {
-        guard showAccessibilityFallbackHint else { return [] }
-
+        guard showAccessibilityFallbackHint, accessibilityStatus != .authorized else { return [] }
         return [
-            "Look for the macOS permission alert or the System Settings window that just opened.",
-            "In Privacy & Security > Accessibility, turn on Flowstay, then return here.",
+            "If Flowstay isn’t listed, click + and select Flowstay in Applications.",
+            "Turn on the switch next to Flowstay, then return here.",
         ]
     }
 
@@ -479,40 +474,12 @@ final class OnboardingCoordinator: ObservableObject {
     }
 
     func requestAccessibilityPermission() {
-        guard !isRequestingAccessibility else { return }
-
-        isRequestingAccessibility = true
+        appState.autoPasteEnabled = true
+        guard accessibilityStatus != .authorized else { return }
         showAccessibilityFallbackHint = true
         Task {
             await accessibilityPromptHandler?.notifyWillPresent()
-
             await permissionManager.requestAccessibilityPermission()
-
-            for _ in 0 ..< 12 {
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                await permissionManager.checkAccessibilityPermissionOnly()
-                if permissionManager.hasAccessibilityPermission {
-                    break
-                }
-            }
-
-            await MainActor.run {
-                isRequestingAccessibility = false
-                showAccessibilityFallbackHint = !permissionManager.hasAccessibilityPermission
-                applyAccessibilityAutoPastePolicy(isGranted: permissionManager.hasAccessibilityPermission)
-                accessibilityPromptHandler?.notifyDidComplete(
-                    granted: permissionManager.hasAccessibilityPermission
-                )
-            }
-        }
-    }
-
-    func openAccessibilitySettings() {
-        showAccessibilityFallbackHint = true
-        Task {
-            await accessibilityPromptHandler?.notifyWillPresent()
-
-            permissionManager.openAccessibilitySettings()
         }
     }
 
@@ -1086,15 +1053,6 @@ final class OnboardingCoordinator: ObservableObject {
         }
     }
 
-    private func applyAccessibilityAutoPastePolicy(isGranted: Bool) {
-        if isGranted {
-            appState.autoPasteEnabled = true
-            UserDefaults.standard.set(true, forKey: "autoPasteConfigured")
-        } else {
-            appState.autoPasteEnabled = false
-        }
-    }
-
     private func scheduleDeferredOnboardingReopen() {
         let delays: [TimeInterval] = [0.35, 0.9, 1.6]
         for delay in delays {
@@ -1134,8 +1092,10 @@ final class OnboardingCoordinator: ObservableObject {
             .sink { [weak self] status in
                 guard let self else { return }
                 accessibilityStatus = status
-                showAccessibilityFallbackHint = status != .authorized && showAccessibilityFallbackHint
-                applyAccessibilityAutoPastePolicy(isGranted: status == .authorized)
+                if status == .authorized, showAccessibilityFallbackHint {
+                    showAccessibilityFallbackHint = false
+                    accessibilityPromptHandler?.notifyDidComplete(granted: true)
+                }
             }
             .store(in: &cancellables)
 

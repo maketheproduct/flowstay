@@ -212,10 +212,15 @@ final class AppStateTests: XCTestCase {
 
     // MARK: - Settings Tests
 
-    func testAutoPasteEnabledDefault() {
-        // The default value should be loaded from UserDefaults or be a reasonable default
-        // Just test that it's a boolean value (either true or false)
-        XCTAssertNotNil(appState.autoPasteEnabled as Bool?)
+    func testAutoPasteIgnoresMissingPermissionButRespectsExplicitOptOut() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: "autoPasteEnabled")
+        let state = AppState(defaults: defaults)
+        XCTAssertTrue(state.autoPasteEnabled)
+        state.autoPasteEnabled = false
+        XCTAssertFalse(AppState(defaults: defaults).autoPasteEnabled)
     }
 
     func testSoundFeedbackEnabledDefault() {

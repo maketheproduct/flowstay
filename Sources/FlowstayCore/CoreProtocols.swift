@@ -333,6 +333,7 @@ public class AppState: @unchecked Sendable {
     public var autoPasteEnabled: Bool {
         didSet {
             defaults.set(autoPasteEnabled, forKey: "autoPasteEnabled")
+            defaults.set(true, forKey: "autoPasteConfigured")
         }
     }
 
@@ -517,7 +518,7 @@ public class AppState: @unchecked Sendable {
         automaticRepairRecorder = AutomaticRepairRecorder(handler: recordAutomaticRepair)
 
         hasCompletedOnboarding = defaults.bool(forKey: "hasCompletedOnboarding")
-        autoPasteEnabled = defaults.bool(forKey: "autoPasteEnabled")
+        autoPasteEnabled = !defaults.bool(forKey: "autoPasteConfigured") || defaults.bool(forKey: "autoPasteEnabled")
         silenceTimeoutSeconds = defaults.object(forKey: "silenceTimeoutSeconds") as? Double ?? 30.0
         historyRetentionDays = defaults.object(forKey: "historyRetentionDays") as? Int ?? 30
         launchAtLogin = Self.resolveInitialLaunchAtLogin(

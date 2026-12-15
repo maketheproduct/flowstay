@@ -193,17 +193,16 @@
                 },
                 entry("autopaste") {
                     $0.scene = .quickSetup
-                    $0.accessibilityDescription = "Flowstay uses Accessibility only to paste what it transcribes into the app you're using."
-                    $0.accessibilityActionTitle = "Turn On Auto-Paste"
+                    $0.accessibilityDescription = "Turn on Flowstay in Privacy & Security → Accessibility."
+                    $0.accessibilityActionTitle = "Open System Settings…"
                 },
                 entry("autopaste-help") {
                     $0.scene = .quickSetup
-                    $0.accessibilityDescription = "macOS shows this approval outside Flowstay."
-                    $0.accessibilityActionTitle = "Show Prompt Again"
-                    $0.showAccessibilitySettingsButton = true
+                    $0.accessibilityDescription = "Turn on Flowstay in Privacy & Security → Accessibility."
+                    $0.accessibilityActionTitle = "Open System Settings…"
                     $0.accessibilityRecoverySteps = [
-                        "Look for the macOS permission alert or the System Settings window that just opened.",
-                        "In Privacy & Security > Accessibility, turn on Flowstay, then return here.",
+                        "If Flowstay isn’t listed, click + and select Flowstay in Applications.",
+                        "Turn on the switch next to Flowstay, then return here.",
                     ]
                 },
                 entry("done") {

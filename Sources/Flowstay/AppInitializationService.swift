@@ -38,7 +38,6 @@ private final class AppInitializationCallbacks {
 @MainActor
 class AppInitializationService: ObservableObject {
     private let permissionManager: PermissionManager
-    private let appState: AppState
     private let engineCoordinator: EngineCoordinatorViewModel
     private let callbacks = AppInitializationCallbacks()
     /// SAFETY: task creation/cancellation remains main-actor owned.
@@ -57,12 +56,10 @@ class AppInitializationService: ObservableObject {
 
     init(
         permissionManager: PermissionManager,
-        appState: AppState,
         engineCoordinator: EngineCoordinatorViewModel,
         onboardingCallback: (() -> Void)? = nil
     ) {
         self.permissionManager = permissionManager
-        self.appState = appState
         self.engineCoordinator = engineCoordinator
         callbacks.onboarding = onboardingCallback
 
@@ -203,12 +200,6 @@ class AppInitializationService: ObservableObject {
                     NSApplication.shared.terminate(nil)
                 }
             }
-        }
-
-        // Configure auto-paste default if user has accessibility permission
-        if permissionManager.hasAccessibilityPermission, !UserDefaults.standard.bool(forKey: "autoPasteConfigured") {
-            appState.autoPasteEnabled = true
-            UserDefaults.standard.set(true, forKey: "autoPasteConfigured")
         }
 
         // Prewarm asynchronously so initialization does not block hotkey readiness.

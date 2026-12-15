@@ -281,7 +281,6 @@ class FlowstayAppDelegate: NSObject, NSApplicationDelegate, MenuBarPopoverContro
 
         initService = AppInitializationService(
             permissionManager: permissionManager,
-            appState: appState,
             engineCoordinator: engineCoordinator,
             onboardingCallback: nil
         )
@@ -319,7 +318,7 @@ class FlowstayAppDelegate: NSObject, NSApplicationDelegate, MenuBarPopoverContro
             }
         }
 
-        guard let appState, let permissionManager, let personasEngine else {
+        guard let appState, let personasEngine else {
             logger.error("[AppDelegate] Missing required state objects in transcription callback")
             return
         }
@@ -353,12 +352,9 @@ class FlowstayAppDelegate: NSObject, NSApplicationDelegate, MenuBarPopoverContro
             detectedApp: detectedApp
         )
 
-        await performAutoPasteIfNeeded(
-            processedText: personaOutcome.processedText,
-            appState: appState,
-            permissionManager: permissionManager,
-            recordingStartupSafeModeWasActive: recordingStartupSafeModeWasActive
-        )
+        if appState.autoPasteEnabled, !recordingStartupSafeModeWasActive {
+            await TextPaster.pasteText(personaOutcome.processedText)
+        }
 
         // Play completion sound AFTER paste (or if no paste, after processing)
         if appState.soundFeedbackEnabled, !recordingStartupSafeModeWasActive {
@@ -499,23 +495,6 @@ class FlowstayAppDelegate: NSObject, NSApplicationDelegate, MenuBarPopoverContro
         )
         Task {
             await TranscriptionHistoryStore.shared.addIgnoringErrors(record)
-        }
-    }
-
-    @MainActor
-    private func performAutoPasteIfNeeded(
-        processedText: String,
-        appState: AppState,
-        permissionManager: PermissionManager,
-        recordingStartupSafeModeWasActive: Bool
-    ) async {
-        guard !recordingStartupSafeModeWasActive else { return }
-
-        if appState.autoPasteEnabled, permissionManager.hasAccessibilityPermission {
-            logger.info("[AppDelegate] Auto-pasting transcript...")
-            await TextPaster.pasteText(processedText)
-        } else if appState.autoPasteEnabled {
-            logger.info("[AppDelegate] Auto-paste enabled but accessibility permission not granted")
         }
     }
 
