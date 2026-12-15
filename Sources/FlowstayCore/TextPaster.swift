@@ -52,6 +52,10 @@ public class TextPaster {
 
         let insertedChangeCount = pasteboard.changeCount
 
+        // Verify clipboard content
+        let clipboardSet = pasteboard.string(forType: .string) == text
+        logger.debug("[TextPaster] Clipboard verification: \(clipboardSet ? "SUCCESS" : "FAILED")")
+
         // Small delay to ensure clipboard is registered by the system before pasting
         // Using async sleep instead of Thread.sleep to avoid blocking main thread
         try? await Task.sleep(nanoseconds: 50_000_000) // 50ms
