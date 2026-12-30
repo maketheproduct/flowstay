@@ -6,6 +6,13 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: macos-26
@@ -19,16 +26,32 @@ jobs:
       with:
         xcode-version: latest-stable
 
-    - name: Cache SPM
+    - name: Cache SPM dependencies
       uses: actions/cache@v4
-      if: github.event_name != 'pull_request'
       with:
-        path: .build
-        key: ${{ runner.os }}-spm-${{ hashFiles('**/Package.resolved') }}
+        path: |
+          .build/checkouts
+          .build/artifacts
+          .build/repositories
+          .build/workspace-state.json
+        key: ${{ runner.os }}-spm-deps-v1-${{ hashFiles('**/Package.resolved') }}
         restore-keys: |
-          ${{ runner.os }}-spm-
+          ${{ runner.os }}-spm-deps-v1-
 
-    - name: Build
+    - name: Cache FluidAudio ASR models
+      uses: actions/cache@v4
+      with:
+        path: ~/Library/Application Support/FluidAudio/Models
+        key: ${{ runner.os }}-fluidaudio-models-v1-${{ hashFiles('**/Package.resolved') }}
+        restore-keys: |
+          ${{ runner.os }}-fluidaudio-models-v1-
+
+    - name: Build (debug)
+      if: github.event_name == 'pull_request'
+      run: swift build
+
+    - name: Build (release)
+      if: github.event_name != 'pull_request'
       run: swift build -c release
 
     - name: Run Tests
@@ -36,6 +59,12 @@ jobs:
 
   lint:
     runs-on: macos-26
+
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
 
     steps:
     - name: Checkout
@@ -46,17 +75,19 @@ jobs:
       with:
         xcode-version: latest-stable
 
-    - name: Install SwiftLint
-      run: brew install swiftlint
+    - name: Cache Homebrew downloads
+      uses: actions/cache@v4
+      with:
+        path: ~/Library/Caches/Homebrew
+        key: ${{ runner.os }}-homebrew-lint-v1
 
-    - name: Install SwiftFormat
-      run: brew install swiftformat
+    - name: Install lint tools
+      run: |
+        command -v swiftlint >/dev/null 2>&1 || brew install swiftlint
+        command -v swiftformat >/dev/null 2>&1 || brew install swiftformat
 
     - name: SwiftLint
       run: swiftlint lint --config .swiftlint.yml
 
     - name: SwiftFormat (check)
       run: swiftformat . --config .swiftformat --lint
-
-    - name: Compile Check
-      run: swift build 2>&1 | grep -E "(warning:|error:)" || echo "No warnings or errors"
